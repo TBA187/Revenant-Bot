@@ -84,7 +84,6 @@ async function createOcrProcessWorker({ cachePath, workerOptions = {}, forkProce
         await request('initialize', [{ cachePath, ...workerOptions }]);
         return { processId: child.pid, recognize: (...args) => request('recognize', args),
             analyzeScout: (...args) => request('scout', args, Math.max(timeoutMs, 10 * 60_000)),
-            resolveGuild: (...args) => request('guild', args, Math.max(timeoutMs, 10 * 60_000)),
             memoryUsage: () => request('memory', []), memorySnapshot: () => lastMemory, terminate };
     } catch (error) {
         await terminate();

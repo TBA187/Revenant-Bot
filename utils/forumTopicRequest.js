@@ -8,7 +8,7 @@ const { cancelResponseBody } = require('./readResponseBuffer.js');
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 3;
-const TOPIC_MOVED_LOG = /^\[CC LOG\] (.+?) topic address changed: (\S+) now redirects to (\S+)\. The bot uses the new address until it restarts; replace (?:`(\w+)`|the topic address) in config\.json with it\.$/u;
+const TOPIC_MOVED_LOG = /^\[REVENANT LOG\] (.+?) topic address changed: (\S+) now redirects to (\S+)\. The bot uses the new address until it restarts; replace (?:`(\w+)`|the topic address) in config\.json with it\.$/u;
 
 function forumTopicId(url) {
     return url.pathname.match(/\/topic\/(\d+)/i)?.[1] || null;
@@ -17,7 +17,7 @@ function forumTopicId(url) {
 // The warning a forum client logs once when its topic redirects to a new address of the same topic.
 // utils/discordDiagnostics.js reads it back with forumTopicMove() to build the owner alert.
 function forumTopicMovedLog({ name, configKey, from, to }) {
-    return `[CC LOG] ${name} topic address changed: ${from} now redirects to ${to}. The bot uses the new address `
+    return `[REVENANT LOG] ${name} topic address changed: ${from} now redirects to ${to}. The bot uses the new address `
         + `until it restarts; replace ${configKey ? `\`${configKey}\`` : 'the topic address'} in config.json with it.`;
 }
 

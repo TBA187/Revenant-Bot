@@ -332,7 +332,11 @@ class ScoutReview {
                 if (isButtonLoading(reply.id)) return;
                 if (!String(reply.embeds?.[0]?.footer?.text || '').includes(`Message ${messageId}`)) return;
                 const title = String(reply.embeds?.[0]?.title || '');
-                if (!/^(?:Silver )?Scout review /u.test(title)) return;
+                if (!/^(?:(?:Gold|Silver) )?Scout review /u.test(title)) return;
+                const reviewRoutes = (reply.components || []).flatMap(row => row.components || [])
+                    .map(component => component.customId || component.custom_id || component.data?.custom_id || '')
+                    .filter(id => id.startsWith(PREFIX));
+                if (reviewRoutes.length && !reviewRoutes.some(id => id.endsWith(':' + this.server))) return;
                 if (this.store.dataRevision !== revision || this.reviewRows.get(messageId) !== row) return;
                 await interaction.editReply(scoutPayload(this.serverPanel(reviewPayload(row, Number(title.match(/Scout review (\d+)/u)?.[1] || 1) - 1,
                     Number(title.match(/ of (\d+)/u)?.[1] || 1), interaction.user.id, row.reviewAuthor), interaction.user.id, reportServer(row)), reply));

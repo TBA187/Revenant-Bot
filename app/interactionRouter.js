@@ -33,7 +33,7 @@ function createInteractionHandler({ lifecycle, commandMap, commandConfig, consol
             const message = redactDiagnostic(error?.message || String(error), [interaction.token].filter(Boolean));
             consoleObject.error('[REVENANT LOG] Interaction failed:', message);
             if (interaction.isAutocomplete()) return;
-            const payload = { content: 'Could not complete that scouting action. Please try again.', flags: MessageFlags.Ephemeral };
+            const payload = { content: '⚠️ Something went wrong!', flags: MessageFlags.Ephemeral };
             try {
                 if (interaction.isChatInputCommand() && (interaction.deferred || interaction.replied)) {
                     await interaction.editReply({ content: payload.content, embeds: [], components: [] });

@@ -46,7 +46,7 @@ async function withButtonLoading(interaction, work, {
 } = {}) {
     const feedback = error => typeof errorMessage === 'function' ? errorMessage(error) : errorMessage;
     // An expected refusal, such as a stale panel, is explained to the member and kept out of staff warnings.
-    const logFailure = error => (expectedError(error) ? console.log : console.warn)(`[CC LOG] ${logContext} failed: ${error.message}`);
+    const logFailure = error => (expectedError(error) ? console.log : console.warn)(`[REVENANT LOG] ${logContext} failed: ${error.message}`);
     if (!interaction.message) {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         try {
@@ -55,7 +55,7 @@ async function withButtonLoading(interaction, work, {
                     await interaction.editReply({ content: loadingContent, embeds: [], components: [] });
                 } catch (error) {
                     // A transient status update should not prevent the search itself.
-                    console.warn(`[CC LOG] Could not show ${logContext} loading status: ${error.message}`);
+                    console.warn(`[REVENANT LOG] Could not show ${logContext} loading status: ${error.message}`);
                 }
             }
             const payload = await work();

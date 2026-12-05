@@ -5,15 +5,15 @@ const { selfRoleChannelID } = require('../config.json');
 
 function rolePanelReason(interaction, detail) {
     const channelId = interaction.channelId || interaction.channel?.id;
-    // Only Crow Control's own role handlers use this marker. Channel equality is
+    // Only Revenant's own role handlers use this marker. Channel equality is
     // checked again when rendering, along with the audit executor and target.
-    return `[CC role panel user=${interaction.user.id} channel=${channelId || 'unknown'}] ${detail}`.slice(0, 512);
+    return `[Revenant role panel user=${interaction.user.id} channel=${channelId || 'unknown'}] ${detail}`.slice(0, 512);
 }
 
 function roleSource(entry, member, botId, channelId = selfRoleChannelID) {
     if (!entry?.executor?.bot) return null;
     const reason = entry.reason || '';
-    const panel = /^\[CC role panel user=(\d+) channel=(\d+)\] (.*)$/u.exec(reason);
+    const panel = /^\[Revenant role panel user=(\d+) channel=(\d+)\] (.*)$/u.exec(reason);
     if (entry.executor.id === botId && panel?.[1] === member.id) {
         return { kind: panel[2] === channelId ? 'self_panel' : 'other_panel', channelId: panel[2], detail: panel[3] };
     }

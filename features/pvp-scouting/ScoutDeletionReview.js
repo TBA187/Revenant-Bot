@@ -15,7 +15,7 @@ const AUDIT_LOG_DELAY_MS = 1500;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ACTION_HELP = '**Scout report is no longer shown in `/scout`. Select an action below:**\n'
     + '- **Keep:** Keep the scout report in `/scout`\n'
-    + '- **Keep & repost:** Keep in `/scout` and repost in scout channel (CC bot author)\n'
+    + '- **Keep & repost:** Keep in `/scout` and repost in scout channel (Revenant bot author)\n'
     + '- **Remove:** Remove from `/scout`\n'
     + '- **Edit:** Edit the scout report before taking any action';
 

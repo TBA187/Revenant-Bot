@@ -136,7 +136,7 @@ function createDiscordTransport({
         lastRefreshAt = clock();
         retiredPools.add(previous);
         closeRetiredPool(previous);
-        try { consoleObject.log('[CC LOG] Discord interaction connections refreshed after a slow response or connection failure; active callbacks are finishing normally.'); } catch {}
+        try { consoleObject.log('[REVENANT LOG] Discord interaction connections refreshed after a slow response or connection failure; active callbacks are finishing normally.'); } catch {}
         if (!warmupPromise && !pooledCallbacks) void warmup();
     }
 
@@ -233,13 +233,13 @@ function createDiscordTransport({
                 await new Promise(resolve => setImmediate(resolve));
                 if (!response.ok) throw Object.assign(new Error('Gateway warmup rejected'), { code: `HTTP_${response.status}` });
                 if (warmupFailed && !stopped) {
-                    try { consoleObject.log('[CC LOG] Discord interaction connection warmup recovered.'); } catch {}
+                    try { consoleObject.log('[REVENANT LOG] Discord interaction connection warmup recovered.'); } catch {}
                 }
                 warmupFailed = false;
                 return true;
             } catch (error) {
                 if (!warmupFailed && !stopped) {
-                    try { consoleObject.warn(`[CC LOG] Discord interaction connection warmup failed (${safeErrorCode(error)}). Initial responses may need a new connection.`); } catch {}
+                    try { consoleObject.warn(`[REVENANT LOG] Discord interaction connection warmup failed (${safeErrorCode(error)}). Initial responses may need a new connection.`); } catch {}
                 }
                 warmupFailed = true;
                 return false;

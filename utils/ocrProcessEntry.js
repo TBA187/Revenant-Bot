@@ -43,10 +43,6 @@ function serveOcrProcess(createWorker = (...args) => require('tesseract.js').cre
                     const [attachment, messageId, opponentIgn, context, options] = args;
                     result = await new PvpScoutOcr({ ...options, workerPool: pool })
                         .analyzeAttachment(attachment, messageId, opponentIgn, context);
-                } else if (action === 'guild' && pool) {
-                    const { GuildApplicationOcr } = require('../features/guild-applications/parsing/GuildApplicationOcr.js');
-                    const [post, parserResult, images, options] = args;
-                    result = await new GuildApplicationOcr({ ...options, workerPool: pool }).resolveIgn(post, parserResult, images);
                 } else if (action === 'memory') {
                     result = process.memoryUsage();
                 } else throw new Error('Invalid OCR helper request.');
