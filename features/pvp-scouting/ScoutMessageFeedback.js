@@ -47,7 +47,7 @@ function refreshPublicFeedback(ingestor, messageIds) {
     for (const id of new Set(messageIds.filter(Boolean).map(String))) {
         if (id.startsWith('manual_')) continue;
         void Promise.resolve(ingestor?.refreshMessageFeedback?.(id)).catch(error => {
-            console.warn(`[CC LOG] Could not refresh public scout feedback for ${id}: ${error.message}`);
+            console.warn(`[REVENANT LOG] Could not refresh public scout feedback for ${id}: ${error.message}`);
         });
     }
 }
@@ -114,7 +114,7 @@ class ScoutMessageFeedback {
         const context = { component: 'Scout feedback', reportId: rootId, messageId: /^\d+$/u.test(id) ? id : undefined };
         const run = work => this.diagnostics ? this.diagnostics.run(context, work) : work();
         const pending = previous.then(() => this.stopped() || this.closing ? null : run(task)).catch(error => run(() => {
-            console.warn(`[CC LOG] Could not update public scout feedback for ${id}: ${error.message}`);
+            console.warn(`[REVENANT LOG] Could not update public scout feedback for ${id}: ${error.message}`);
             return null;
         }));
         this.pending.set(id, pending);
@@ -264,7 +264,7 @@ class ScoutMessageFeedback {
                     sources: context.sources.filter(source => feedbackOutcome(source, root)?.reaction === UP)
                         .map(source => ({ message_id: source.message_id, author_id: source.author_id,
                             author_username: source.author_username })) }).catch(error => {
-                    console.warn(`[CC LOG] Could not prepare scout publication log for ${latest.message_id}: ${error.message}`);
+                    console.warn(`[REVENANT LOG] Could not prepare scout publication log for ${latest.message_id}: ${error.message}`);
                 });
                 // Each further report in the same message is published under its own opponent.
                 for (const section of await this.store.sectionRows?.(latest.message_id) || []) {
@@ -273,7 +273,7 @@ class ScoutMessageFeedback {
                         rating: section.rating, sourceUrl: section.source_url,
                         sources: [{ message_id: section.message_id, author_id: section.author_id, author_username: section.author_username }]
                     }).catch(error => {
-                        console.warn(`[CC LOG] Could not prepare scout publication log for ${section.message_id}: ${error.message}`);
+                        console.warn(`[REVENANT LOG] Could not prepare scout publication log for ${section.message_id}: ${error.message}`);
                     });
                 }
             }
@@ -446,7 +446,7 @@ class ScoutMessageFeedback {
                 }
             }
         } catch (error) {
-            console.warn(`[CC LOG] Could not refresh grouped scout feedback for ${rootId}: ${error.message}`);
+            console.warn(`[REVENANT LOG] Could not refresh grouped scout feedback for ${rootId}: ${error.message}`);
         }
     }
 

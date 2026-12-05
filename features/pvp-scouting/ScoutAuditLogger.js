@@ -32,7 +32,7 @@ function display(value, max = 390) {
     return escapeMarkdown(text.slice(0, max)).slice(0, max) + (text.length > max ? '…' : '');
 }
 
-function auditPayload(event, logoPath = path.join(__dirname, '../../images/cc_logo.webp')) {
+function auditPayload(event, logoPath = path.join(__dirname, '../../images/revenant_logo.webp')) {
     const [title, color] = ACTIONS[event.action] || ['Scout Report Updated', 0x5865F2];
     const first = event.sources?.[0] || {};
     const before = first.before || {}, after = first.after || {};
@@ -42,7 +42,7 @@ function auditPayload(event, logoPath = path.join(__dirname, '../../images/cc_lo
         .setDescription(`**Officer:** <@${event.actorId}> (\`${event.actorId}\`)\n**Opponent:** ${display(ign, 64)}\n`
             + scoutIds(event.reportId, event.messageId)
             + (sourceUrl ? `\n[Jump to scout message ↗️](${sourceUrl})` : ''))
-        .setFooter({ text: `Crow Control • Message ID: ${event.messageId}`, iconURL: 'attachment://cc_logo.webp' })
+        .setFooter({ text: `Revenant • Message ID: ${event.messageId}`, iconURL: 'attachment://revenant_logo.webp' })
         .setTimestamp(event.timestamp ? new Date(event.timestamp) : new Date());
     const sources = event.sources || [];
     const changes = first.changes || changesBetween(before, after);
@@ -61,14 +61,14 @@ function auditPayload(event, logoPath = path.join(__dirname, '../../images/cc_lo
     if ((!entries.length || event.action === 'edit_rejected') && event.action !== 'deleted') embed.addFields({ name: 'Decision',
         value: event.action === 'edit_rejected' ? 'The proposed changes were declined; the published report stays unchanged.'
             : 'The officer saved this review decision.', inline: false });
-    const files = [new AttachmentBuilder(logoPath, { name: 'cc_logo.webp' })];
+    const files = [new AttachmentBuilder(logoPath, { name: 'revenant_logo.webp' })];
     // Preserve every before/after value, even when Discord's embed limits require shortened previews.
     if (entries.length || event.action === 'deleted') files.push(new AttachmentBuilder(Buffer.from(JSON.stringify(event, null, 2)),
         { name: `scout-${event.messageId}-changes.json` }));
     return { embeds: [embed], files, allowedMentions: { parse: [] } };
 }
 
-function publishedPayload(event, logoPath = path.join(__dirname, '../../images/cc_logo.webp')) {
+function publishedPayload(event, logoPath = path.join(__dirname, '../../images/revenant_logo.webp')) {
     const contributors = [...new Map((event.sources || []).map(source => [source.author_id,
         source.author_id ? `<@${source.author_id}>` : display(source.author_username || 'Unknown member', 80)])).values()];
     const embed = new EmbedBuilder().setColor(0x57F287).setTitle('✅ Scout Report Published')
@@ -77,13 +77,13 @@ function publishedPayload(event, logoPath = path.join(__dirname, '../../images/c
             + (contributors.length > 20 ? ` and ${contributors.length - 20} more` : '') + '\n'
             + scoutIds(event.reportId, event.messageId)
             + (event.sourceUrl ? `\n[**Jump to scout message ↗️**](${event.sourceUrl})` : ''))
-        .setFooter({ text: scoutIdFooter(event.reportId, event.messageId), iconURL: 'attachment://cc_logo.webp' })
+        .setFooter({ text: scoutIdFooter(event.reportId, event.messageId), iconURL: 'attachment://revenant_logo.webp' })
         .setTimestamp(event.timestamp ? new Date(event.timestamp) : new Date());
     if (event.rating != null) embed.addFields({ name: 'PvP Rating', value: String(event.rating), inline: true });
     embed.addFields({ name: 'Source messages', value: String(event.sources?.length || 1), inline: true });
     if (event.isGuildMember) embed.addFields({ name: 'Member Notice',
         value: `**${escapeMarkdown(event.ign)}** is a current/former guild member.`, inline: true });
-    return { embeds: [embed], files: [new AttachmentBuilder(logoPath, { name: 'cc_logo.webp' })],
+    return { embeds: [embed], files: [new AttachmentBuilder(logoPath, { name: 'revenant_logo.webp' })],
         allowedMentions: { parse: [] }, nonce: `sp:${event.messageId}`, enforceNonce: true };
 }
 
@@ -98,7 +98,7 @@ function diffPreview(diff) {
     return `\`\`\`diff\n${safe.slice(0, 940)}\n\`\`\`` + (safe.length > 940 ? '\nFull changes attached.' : '');
 }
 
-function memberEditPayload(event, logoPath = path.join(__dirname, '../../images/cc_logo.webp')) {
+function memberEditPayload(event, logoPath = path.join(__dirname, '../../images/revenant_logo.webp')) {
     const before = event.before || {}, after = event.after || {};
     const ignored = ['ignored', 'not_scout'].includes(after.classification) || after.reviewStatus === 'not_scout';
     const failed = Boolean(event.failed) || after.reviewStatus === 'pending';
@@ -118,7 +118,7 @@ function memberEditPayload(event, logoPath = path.join(__dirname, '../../images/
             + `\n**Server:** ${event.server === 'silver' ? 'Silver' : 'Gold'}\n**Status:** ${status}`
             + '\n' + scoutIds(event.reportId, event.messageId)
             + (event.sourceUrl ? `\n[Jump to scout message ↗️](${event.sourceUrl})` : ''))
-        .setFooter({ text: scoutIdFooter(event.reportId, event.messageId), iconURL: 'attachment://cc_logo.webp' })
+        .setFooter({ text: scoutIdFooter(event.reportId, event.messageId), iconURL: 'attachment://revenant_logo.webp' })
         .setTimestamp(event.timestamp ? new Date(event.timestamp) : new Date());
     if (diff) embed.addFields({ name: 'Message changes', value: diffPreview(diff), inline: false });
     for (const [key, name, format] of [['ign', 'Opponent IGN', v => display(v, 64)],
@@ -137,7 +137,7 @@ function memberEditPayload(event, logoPath = path.join(__dirname, '../../images/
         : ignored ? 'Submit an opponent IGN and Pokémon team details or a screenshot.' : 'No corrections needed.', inline: false });
     if (!sameValue('rating', before.rating, after.rating)) embed.addFields({ name: 'PvP rating', value: `${display(before.rating)} → ${display(after.rating)}`, inline: true });
     if (attachmentsChanged) embed.addFields({ name: 'Attachments', value: `Before: ${display(attachmentNames(before), 350)}\nAfter: ${display(attachmentNames(after), 350)}`, inline: false });
-    const files = [new AttachmentBuilder(logoPath, { name: 'cc_logo.webp' }),
+    const files = [new AttachmentBuilder(logoPath, { name: 'revenant_logo.webp' }),
         new AttachmentBuilder(Buffer.from(JSON.stringify(event, null, 2)), { name: `scout-edit-${event.messageId}.json` })];
     if (diff.length > 940) files.push(new AttachmentBuilder(Buffer.from(diff), { name: `scout-edit-${event.messageId}.diff.txt` }));
     return { embeds: [embed], files, allowedMentions: { parse: [] } };
@@ -159,46 +159,46 @@ function topicMovedPayload(event, ownerId, logoPath) {
             { name: 'Instructions', value: `In \`config.json\`, replace ${setting} with the new URL address, then restart the bot. `
                 + 'Keeping the old URL costs an extra forum request after every restart, whereas the new URL points directly '
                 + 'to the topic and eliminates that step.', inline: false })
-        .setFooter({ text: 'Crow Control • PRO Forum Logging', iconURL: 'attachment://cc_logo.webp' })
+        .setFooter({ text: 'Revenant • PRO Forum Logging', iconURL: 'attachment://revenant_logo.webp' })
         .setTimestamp(event.timestamp ? new Date(event.timestamp) : new Date());
     return { content: ownerId ? `<@${ownerId}>` : undefined, embeds: [embed],
-        files: [new AttachmentBuilder(logoPath, { name: 'cc_logo.webp' })],
+        files: [new AttachmentBuilder(logoPath, { name: 'revenant_logo.webp' })],
         ...(event.nonce ? { nonce: event.nonce, enforceNonce: true } : {}),
         allowedMentions: { parse: [], users: ownerId ? [String(ownerId)] : [] } };
 }
 
-function diagnosticPayload(event, ownerId, logoPath = path.join(__dirname, '../../images/cc_logo.webp')) {
+function diagnosticPayload(event, ownerId, logoPath = path.join(__dirname, '../../images/revenant_logo.webp')) {
     if (event.topicMove) return topicMovedPayload(event, ownerId, logoPath);
     const warning = event.level === 'warn';
     const reportId = String(event.reportId || '').trim();
     const footer = reportId && reportId !== 'N/A' ? scoutIdFooter(reportId, event.messageId)
-        : `CC • ${event.component || 'Bot runtime'}`;
+        : `Revenant • ${event.component || 'Bot runtime'}`;
     const embed = new EmbedBuilder().setColor(warning ? 0xFEE75C : 0xED4245)
         .setTitle(warning ? '⚠️ Bot Warning' : '❌ Bot Error')
         .setDescription(event.message.slice(0, 3500) || 'No error details were available.')
-        .setFooter({ text: footer.slice(0, 256), iconURL: 'attachment://cc_logo.webp' })
+        .setFooter({ text: footer.slice(0, 256), iconURL: 'attachment://revenant_logo.webp' })
         .setTimestamp(event.timestamp ? new Date(event.timestamp) : new Date());
     if (event.component) embed.addFields({ name: 'Component', value: escapeMarkdown(event.component).slice(0, 256), inline: true });
     if (event.code) embed.addFields({ name: 'Error code', value: escapeMarkdown(String(event.code)).slice(0, 128), inline: true });
     if (event.messageId) embed.addFields({ name: 'Scout Message ID', value: `\`${event.messageId}\``, inline: true });
     if (event.repeats) embed.addFields({ name: 'Repeated occurrences', value: `${event.repeats} matching alert(s) were suppressed since the previous notification.`, inline: false });
     return { content: ownerId ? `<@${ownerId}>` : undefined, embeds: [embed],
-        files: [new AttachmentBuilder(logoPath, { name: 'cc_logo.webp' })],
+        files: [new AttachmentBuilder(logoPath, { name: 'revenant_logo.webp' })],
         ...(event.nonce ? { nonce: event.nonce, enforceNonce: true } : {}),
         allowedMentions: { parse: [], users: ownerId ? [String(ownerId)] : [] } };
 }
 
-function recoveryPayload(event, logoPath = path.join(__dirname, '../../images/cc_logo.webp')) {
+function recoveryPayload(event, logoPath = path.join(__dirname, '../../images/revenant_logo.webp')) {
     const embed = new EmbedBuilder().setColor(0x57F287).setTitle('✅ Service Restored')
         .setDescription(event.message.slice(0, 3500) || 'The service is responding again.')
-        .setFooter({ text: `CC • ${event.component || 'Bot runtime'}`.slice(0, 256), iconURL: 'attachment://cc_logo.webp' })
+        .setFooter({ text: `Revenant • ${event.component || 'Bot runtime'}`.slice(0, 256), iconURL: 'attachment://revenant_logo.webp' })
         .setTimestamp(event.timestamp ? new Date(event.timestamp) : new Date());
     if (event.component) embed.addFields({ name: 'Component', value: escapeMarkdown(event.component).slice(0, 256), inline: true });
     if (Number.isFinite(event.durationMs)) {
         const seconds = Math.max(0, Math.floor(event.durationMs / 1000));
         embed.addFields({ name: 'Outage duration', value: `${Math.floor(seconds / 60)}m ${seconds % 60}s`, inline: true });
     }
-    return { embeds: [embed], files: [new AttachmentBuilder(logoPath, { name: 'cc_logo.webp' })],
+    return { embeds: [embed], files: [new AttachmentBuilder(logoPath, { name: 'revenant_logo.webp' })],
         ...(event.nonce ? { nonce: event.nonce, enforceNonce: true } : {}),
         allowedMentions: { parse: [], repliedUser: false } };
 }
@@ -241,7 +241,7 @@ class ScoutAuditLogger {
             return channel.send(payload);
         });
         const result = queued.catch(error => {
-            console.warn(`[CC LOG] Could not send ${label}: ${error.message}`);
+            console.warn(`[REVENANT LOG] Could not send ${label}: ${error.message}`);
             return null;
         });
         // The send result is useful to callers, but the idle queue must not retain a Discord Message.
@@ -267,7 +267,7 @@ class ScoutAuditLogger {
                 let officer = this.client.users?.cache?.get(String(saved.actorId));
                 if (!officer?.username && this.client.users?.fetch) {
                     try { officer = await this.client.users.fetch(String(saved.actorId)); }
-                    catch (error) { console.warn(`[CC LOG] Could not fetch scout reviewer username: ${error.message}`); }
+                    catch (error) { console.warn(`[REVENANT LOG] Could not fetch scout reviewer username: ${error.message}`); }
                 }
                 const username = escapeMarkdown(String(officer?.username || `Officer ${saved.actorId}`).replace(/[\r\n]+/gu, ' ').slice(0, 100))
                     .replace(/@/gu, '@\u200b');
@@ -281,13 +281,13 @@ class ScoutAuditLogger {
                             reply: { messageReference: alert, failIfNotExists: true },
                             allowedMentions: { parse: [], repliedUser: false } });
                     } catch (error) {
-                        console.warn(`[CC LOG] Could not reply to scout review alert ${alert}: ${error.message}`);
+                        console.warn(`[REVENANT LOG] Could not reply to scout review alert ${alert}: ${error.message}`);
                     }
                 }
             } catch (error) {
-                console.warn(`[CC LOG] Could not update scout review alerts for ${saved.messageId}: ${error.message}`);
+                console.warn(`[REVENANT LOG] Could not update scout review alerts for ${saved.messageId}: ${error.message}`);
             }
-        }).catch(error => console.warn(`[CC LOG] Could not send scout action log for ${saved.messageId}: ${error.message}. The saved change history is intact.`));
+        }).catch(error => console.warn(`[REVENANT LOG] Could not send scout action log for ${saved.messageId}: ${error.message}. The saved change history is intact.`));
     }
 
     flush() { return this.pending; }

@@ -1,0 +1,50 @@
+'use strict';
+
+const { MessageFlags } = require('discord.js');
+const { redactDiagnostic } = require('../utils/discordDiagnostics.js');
+const { handleScoutDeletionInteraction } = require('../features/pvp-scouting/ScoutDeletionReview.js');
+
+function createInteractionHandler({ lifecycle, commandMap, commandConfig, consoleObject = console }) {
+    return async interaction => {
+        if (lifecycle.stopping) return;
+        try {
+            if (interaction.isAutocomplete()) {
+                const command = commandMap.get(interaction.commandName);
+                if (typeof command?.handleAutocomplete === 'function') await command.handleAutocomplete(interaction);
+                return;
+            }
+            if (interaction.isChatInputCommand()) {
+                const command = commandMap.get(interaction.commandName);
+                if (command) await command.execute(interaction);
+                return;
+            }
+            if ((interaction.isButton() || interaction.isModalSubmit())
+                && interaction.customId?.startsWith('scout-deleted:')
+                && await handleScoutDeletionInteraction(interaction, commandConfig)) return;
+
+            const method = interaction.isButton() ? 'handleButton'
+                : interaction.isStringSelectMenu() ? 'handleSelect'
+                    : interaction.isModalSubmit() ? 'handleModal' : null;
+            if (!method) return;
+            for (const command of new Set(commandMap.values())) {
+                if (typeof command[method] === 'function' && await command[method](interaction)) return;
+            }
+        } catch (error) {
+            const message = redactDiagnostic(error?.message || String(error), [interaction.token].filter(Boolean));
+            consoleObject.error('[REVENANT LOG] Interaction failed:', message);
+            if (interaction.isAutocomplete()) return;
+            const payload = { content: 'Could not complete that scouting action. Please try again.', flags: MessageFlags.Ephemeral };
+            try {
+                if (interaction.isChatInputCommand() && (interaction.deferred || interaction.replied)) {
+                    await interaction.editReply({ content: payload.content, embeds: [], components: [] });
+                } else if (interaction.deferred || interaction.replied) {
+                    await interaction.followUp(payload);
+                } else {
+                    await interaction.reply(payload);
+                }
+            } catch {}
+        }
+    };
+}
+
+module.exports = { createInteractionHandler };

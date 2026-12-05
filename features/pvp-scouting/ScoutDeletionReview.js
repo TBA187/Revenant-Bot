@@ -54,7 +54,7 @@ function previewSource(context, files = null) {
     return { ...view, attachments };
 }
 
-function deletionPayload(context, { server = 'gold', page = 'main', files = null, iconURL = null } = {}) {
+function deletionPayload(context, { server = 'silver', page = 'main', files = null, iconURL = null } = {}) {
     // Loaded here because the report embed lives with the /scout command, which loads the scouting features itself.
     const { buildScoutEmbed } = require('../../commands/scout.js');
     const { deletion, row, reportRoot } = context;
@@ -98,7 +98,7 @@ function deletionPayload(context, { server = 'gold', page = 'main', files = null
     if (deletion.status !== 'reposted') {
         preview.setFields((preview.data.fields || []).filter(field => !/^Original messages?$/u.test(field.name)));
     }
-    preview.setFooter({ text: `Crow Control • Scout Message ID: ${id}`, ...(iconURL ? { iconURL } : {}) });
+    preview.setFooter({ text: `Revenant • Scout Message ID: ${id}`, ...(iconURL ? { iconURL } : {}) });
 
     const components = [];
     if (editing) {
@@ -121,7 +121,7 @@ function deletionPayload(context, { server = 'gold', page = 'main', files = null
 }
 
 class ScoutDeletionReview {
-    constructor({ client, store, server = 'gold', channelId, officerChannelId, guildId, regroup = async () => {},
+    constructor({ client, store, server = 'silver', channelId, officerChannelId, guildId, regroup = async () => {},
         stopped = () => false, auditDelayMs = AUDIT_LOG_DELAY_MS, download = downloadImageAttachment }) {
         this.client = client;
         this.store = new ScoutDeletionStore(store);
@@ -184,7 +184,7 @@ class ScoutDeletionReview {
             while (this.auditCounts.size > 50) this.auditCounts.delete(this.auditCounts.keys().next().value);
             return moderator || self;
         } catch (error) {
-            console.warn(`[CC LOG] Could not read the audit log for deleted scout ${row.message_id}: ${error.message}`);
+            console.warn(`[REVENANT LOG] Could not read the audit log for deleted scout ${row.message_id}: ${error.message}`);
             return null;
         }
     }
@@ -200,7 +200,7 @@ class ScoutDeletionReview {
                 const extension = String(file.name || '').match(/\.(png|jpe?g|webp|gif|avif)$/iu)?.[1] || 'png';
                 files.push({ attachment: file.attachment, name: `scout-${row.message_id}-${index + 1}.${extension.toLowerCase()}` });
             } catch (error) {
-                console.warn(`[CC LOG] Could not recover a screenshot of deleted scout ${row.message_id}: ${error.message}`);
+                console.warn(`[REVENANT LOG] Could not recover a screenshot of deleted scout ${row.message_id}: ${error.message}`);
             }
         }
         return files;
@@ -238,7 +238,7 @@ class ScoutDeletionReview {
         for (const deletion of await this.store.pendingAlerts()) {
             if (this.stopped()) return;
             await this.announce(deletion.message_id, null, { lookupDeleter: false }).catch(error => {
-                console.warn(`[CC LOG] Deleted scout alert ${deletion.message_id} will retry on the next start: ${error.message}`);
+                console.warn(`[REVENANT LOG] Deleted scout alert ${deletion.message_id} will retry on the next start: ${error.message}`);
             });
         }
     }
@@ -280,7 +280,7 @@ class ScoutDeletionReview {
                     await this.repost(context);
                     context = await this.store.context(messageId);
                 } catch (error) {
-                    console.warn(`[CC LOG] Could not repost deleted scout ${messageId}: ${error.message}`);
+                    console.warn(`[REVENANT LOG] Could not repost deleted scout ${messageId}: ${error.message}`);
                     warning = '⚠️ The scout report was kept in `/scout`, but it could not be reposted in the scout channel. Use **Repost in scout channel** to try again.';
                 }
             } else if (!changed) {
@@ -356,7 +356,7 @@ class ScoutDeletionReview {
             await interaction.editReply(scoutPayload(this.panel(context, interaction.message, { page: 'edit' }), interaction.message));
             await interaction.followUp({ content: '✅ Saved. The change appears in `/scout` once the report is kept.', flags: MessageFlags.Ephemeral });
         } catch (error) {
-            if (error.code !== 'SCOUT_DELETION_STALE') console.warn(`[CC LOG] Could not edit deleted scout ${messageId}: ${error.message}`);
+            if (error.code !== 'SCOUT_DELETION_STALE') console.warn(`[REVENANT LOG] Could not edit deleted scout ${messageId}: ${error.message}`);
             await interaction.followUp({ content: `❌ Could not save this change: ${plain(error.message, 400)}`, flags: MessageFlags.Ephemeral });
         }
         return true;

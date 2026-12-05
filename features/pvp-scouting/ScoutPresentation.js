@@ -6,7 +6,7 @@ const { withButtonLoading } = require('../../utils/interactionLoading.js');
 const { goToTopButton, messageUrl } = require('../../utils/goToTop.js');
 const { canonicalIgn, normalizeIgn, similarKnownNames } = require('./PvpScoutParser.js');
 
-const LOGO_NAME = 'cc_logo.webp';
+const LOGO_NAME = 'revenant_logo.webp';
 const isBrandLogo = attachment => attachment.name === LOGO_NAME;
 
 function scoutTextInput(id, label, value = '', paragraph = false, required = false, maxLength = 4000, placeholder = '') {
@@ -27,7 +27,7 @@ function scoutPayload(payload, message = null) {
         // embeds footerless so the logo and page count appear only once.
         if (!json.footer && index < payload.embeds.length - 1) return new EmbedBuilder(json);
         const savedIcon = json.footer?.icon_url;
-        return new EmbedBuilder(json).setFooter({ text: json.footer?.text || 'Crow Control',
+        return new EmbedBuilder(json).setFooter({ text: json.footer?.text || 'Revenant',
             ...(iconURL || savedIcon && !savedIcon.startsWith('attachment://')
                 ? { iconURL: iconURL || savedIcon } : {}) });
     });

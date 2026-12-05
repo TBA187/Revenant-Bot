@@ -23,7 +23,7 @@ const idFrom = text => String(text || '').trim().match(/^(?:https:\/\/discord\.c
 class ScoutSourceManager {
     constructor(config) {
         this.store = config.pvpScoutStore; this.client = config.client; this.ingestor = config.pvpScoutIngestor;
-        this.server = config.scoutServer || null;
+        this.server = config.scoutServer || 'silver';
         this.admin = new ScoutSourceAdminStore(this.store); this.reports = new ScoutReportAdminStore(this.store);
         this.ownerID = String(config.ownerID || ''); this.roles = [config.leaderRoleID, config.adminRoleID, config.officerRoleID].filter(Boolean).map(String);
         this.sessions = new Map();
@@ -249,9 +249,9 @@ class ScoutSourceManagerRegistry {
         })]));
     }
 
-    forServer(server = 'gold') { return this.managers.get(server); }
+    forServer(server = 'silver') { return this.managers.get(server); }
 
-    panel(owner, id, feedback = '', server = 'gold') {
+    panel(owner, id, feedback = '', server = 'silver') {
         return this.forServer(server).panel(owner, id, feedback);
     }
 

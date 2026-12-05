@@ -12,7 +12,7 @@ const { buildScoutEmbed, autocompleteWithinDeadline } = require('../../commands/
 const { scoutPayload, scoutTextInput: input, similarNameWarning, withScoutLoading } = require('./ScoutPresentation.js');
 const { normalizeIgn } = require('./PvpScoutParser.js');
 const { downloadImageAttachment, refreshImageAttachments } = require('./ScoutImageUrls.js');
-const { bindServer, interactionServer, serverButtons } = require('./ScoutStaffServers.js');
+const { bindServer, interactionServer } = require('./ScoutStaffServers.js');
 const { refreshPublicFeedback } = require('./ScoutMessageFeedback.js');
 
 const PREFIX = 'scout-settings:';
@@ -134,7 +134,6 @@ class ScoutReportManager {
             button('Next', 'next', owner, token, ButtonStyle.Secondary, page >= last),
             button('Search', 'search', owner, token, ButtonStyle.Primary),
             new ButtonBuilder().setLabel('Settings').setEmoji('⬅️').setCustomId(`${PREFIX}home:${owner}${this.server ? `:${this.server}` : ''}`).setStyle(ButtonStyle.Secondary)));
-        if (this.server) components.push(serverButtons(`${PREFIX}reports-server:`, owner, this.server));
         return bindServer({ content: null, embeds: [embed], components, allowedMentions: { parse: [] } }, this.server);
     }
 
@@ -161,7 +160,7 @@ class ScoutReportManager {
                 + 'Choose the original source to change the opponent. Each continuation and reply can be edited separately. Reporter, posted date and message IDs come from the original Discord source.')
             .addFields({ name: 'PvP Rating', value: source.rating == null ? '*None*' : String(source.rating), inline: true },
                 { name: 'Stored source text', value: String(source.message_content || '*None*').slice(0, 1000), inline: false })
-            .setFooter({ text: 'Crow Control' });
+            .setFooter({ text: 'Revenant' });
         const chunk = report.sources.slice(Math.floor(index / 25) * 25, Math.floor(index / 25) * 25 + 25);
         const components = [row(new StringSelectMenuBuilder().setCustomId(`${PREFIX}reports-source:${owner}:${token}`)
             .setPlaceholder('Choose the original, continuation or reply source').addOptions(chunk.map(item => ({
@@ -311,7 +310,7 @@ class ScoutReportManager {
                 }
                 const renamed = patch.details && normalizeIgn(patch.details.ign) !== normalizeIgn(session.source.opponent_ign);
                 const knownNames = renamed ? await this.admin.store.knownIgnEvidence?.().catch(error => {
-                    console.warn(`[CC LOG] Could not load known opponent names for the scout report editor: ${error.message}`);
+                    console.warn(`[REVENANT LOG] Could not load known opponent names for the scout report editor: ${error.message}`);
                     return null;
                 }) : null;
                 const savedReport = await this.admin.change(session.reportId, session.source.message_id, owner, patch, session.versions);
@@ -360,14 +359,13 @@ class ScoutReportManagerRegistry {
             new ScoutReportManager(context.store, context.server, context.ingestor)]));
     }
 
-    forServer(server = 'gold') { return this.managers.get(server); }
-    listPanel(owner, query = '', page = 0, server = 'gold') {
+    forServer(server = 'silver') { return this.managers.get(server); }
+    listPanel(owner, query = '', page = 0, server = 'silver') {
         return this.forServer(server).listPanel(owner, query, page);
     }
-    autocomplete(interaction, server = 'gold') { return this.forServer(server).autocomplete(interaction); }
+    autocomplete(interaction, server = 'silver') { return this.forServer(server).autocomplete(interaction); }
     handleButton(interaction, owner, action, args) {
         const manager = this.forServer(interactionServer(interaction));
-        if (action === 'reports-server') return manager.update(interaction, () => manager.listPanel(owner));
         return manager.handleButton(interaction, owner, action, args);
     }
     handleSelect(interaction, owner, action, args) {

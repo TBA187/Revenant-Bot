@@ -1,0 +1,32 @@
+{
+  "dependencies": {
+    "cheerio": "1.0.0",
+    "countries-list": "2.5.2",
+    "diff": "^8.0.4",
+    "discord.js": "^14.25.1",
+    "dotenv": "^17.3.1",
+    "mysql2": "^3.23.1",
+    "sharp": "^0.35.5",
+    "tesseract.js": "^7.0.0",
+    "typescript": "6.0.3",
+    "undici": "^6.29.0"
+  },
+  "name": "revenant-bot",
+  "version": "1.0.0",
+  "description": "Revenant Discord bot for Silver PvP scouting in Pokemon Revolution Online",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "allowScripts": {
+    "tesseract.js": false
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}

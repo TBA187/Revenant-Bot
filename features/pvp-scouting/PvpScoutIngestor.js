@@ -327,7 +327,7 @@ class PvpScoutIngestor {
         this.rosterStore = options.rosterStore || null;
         this.guildId = String(options.guildId || '');
         this.channelId = String(options.channelId || '');
-        this.server = options.server === 'silver' ? 'silver' : 'gold';
+        this.server = options.server === 'gold' ? 'gold' : 'silver';
         this.officerChannelId = String(options.officerChannelId || '');
         this.ocr = options.ocr || new PvpScoutOcr({ ...options.ocrOptions,
             activityLabel: `PvP Scout ${this.server === 'silver' ? 'Silver' : 'Gold'}` });
@@ -366,7 +366,7 @@ class PvpScoutIngestor {
     }
 
     get logPrefix() {
-        return `[CC LOG] [PvP Scout] ${this.server === 'silver' ? 'Silver' : 'Gold'}:`;
+        return `[REVENANT LOG] [PvP Scout] ${this.server === 'silver' ? 'Silver' : 'Gold'}:`;
     }
 
     enqueue(task) {

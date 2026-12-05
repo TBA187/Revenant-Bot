@@ -22,8 +22,9 @@ const REOPEN_RESOLVED_CORRECTION_WINDOW = `ON DUPLICATE KEY UPDATE
     due_at_ms = IF(status = 'resolved', NULL, due_at_ms),
     status = IF(status = 'resolved', 'waiting', status)`;
 
-function publicLookupWhere(ignNormalized) {
-    return `root.channel_id = ? ${ignNormalized === null ? "AND COALESCE(root.ign_normalized, '') <> ''" : 'AND root.ign_normalized = ?'}
+function publicLookupWhere(ignNormalized, searchAllServer = false) {
+    const scope = searchAllServer ? 'root.server = ?' : 'root.channel_id = ?';
+    return `${scope} ${ignNormalized === null ? "AND COALESCE(root.ign_normalized, '') <> ''" : 'AND root.ign_normalized = ?'}
         AND root.message_id = root.root_message_id AND root.is_deleted = 0
         AND root.classification IN ('scout','review')
         AND root.review_status <> 'not_scout'
@@ -219,7 +220,8 @@ class PvpScoutStore {
     constructor(options = {}) {
         this.db = options.db;
         this.channelId = String(options.channelId || '');
-        this.server = options.server === 'silver' ? 'silver' : 'gold';
+        this.server = options.server === 'gold' ? 'gold' : 'silver';
+        this.searchAllServer = options.searchAllServer === true;
         this.learningChannelIds = [...new Set((options.learningChannelIds || [this.channelId]).filter(Boolean).map(String))];
         this.onLearningChanged = options.onLearningChanged || null;
         this.rosterStore = options.rosterStore || null;
@@ -245,7 +247,7 @@ class PvpScoutStore {
                         lastScouted: saved.lastScouted || {}, expiresAt: 0 });
                 }
             } catch (error) {
-                if (error.code !== 'ENOENT') console.warn(`[CC LOG] Scout autocomplete cache will be rebuilt (${error.code || 'invalid file'}).`);
+                if (error.code !== 'ENOENT') console.warn(`[REVENANT LOG] Scout autocomplete cache will be rebuilt (${error.code || 'invalid file'}).`);
             }
         }
     }
@@ -496,8 +498,8 @@ class PvpScoutStore {
     async getMessage(messageId) {
         await this.ensureSchema();
         const [rows] = await this.db.query(
-            'SELECT * FROM pvp_scout_messages WHERE message_id = ? AND channel_id = ? LIMIT 1',
-            [String(messageId), this.channelId]
+            `SELECT * FROM pvp_scout_messages WHERE message_id = ? AND ${this.searchAllServer ? 'server' : 'channel_id'} = ? LIMIT 1`,
+            [String(messageId), this.searchAllServer ? this.server : this.channelId]
         );
         return rows[0] ? normalizeMessageRow(rows[0]) : null;
     }
@@ -1178,6 +1180,7 @@ class PvpScoutStore {
 
     async searchRootsAndSources(ignNormalized, channelId = this.channelId) {
         await this.ensureSchema();
+        const scopeValue = this.searchAllServer ? this.server : String(channelId);
         const [rows] = await this.db.query(`
             SELECT source.message_id, source.channel_id, source.server, source.author_id, source.author_username,
                    source.created_at, source.message_content, source.source_url, source.reply_to_id,
@@ -1191,17 +1194,18 @@ class PvpScoutStore {
                 ON source.channel_id = root.channel_id
                 AND source.root_message_id = root.message_id
                 AND source.is_deleted = 0
-            WHERE ${publicLookupWhere(ignNormalized)}
+            WHERE ${publicLookupWhere(ignNormalized, this.searchAllServer)}
             ORDER BY root.created_at DESC, root.message_id DESC,
                      source.created_at ASC, source.message_id ASC
-        `, ignNormalized === null ? [String(channelId)] : [String(channelId), String(ignNormalized)]);
+        `, ignNormalized === null ? [scopeValue] : [scopeValue, String(ignNormalized)]);
         const sources = rows.map(normalizeMessageRow);
         const roots = sources.filter(row => String(row.message_id) === String(row.root_message_id));
         return { roots, sources };
     }
 
     async publicReportCount(ignNormalized, channelId = this.channelId) {
-        const key = JSON.stringify([String(channelId), ignNormalized]);
+        const scopeValue = this.searchAllServer ? this.server : String(channelId);
+        const key = JSON.stringify([scopeValue, ignNormalized]);
         const now = Date.now();
         for (const [name, entry] of this.reportCountCache) {
             if (entry.expiresAt <= now) this.reportCountCache.delete(name);
@@ -1215,8 +1219,8 @@ class PvpScoutStore {
             await this.ensureSchema();
             const [rows] = await this.db.query(`
                 SELECT COUNT(*) AS total FROM pvp_scout_messages root
-                WHERE ${publicLookupWhere(ignNormalized)}
-            `, ignNormalized === null ? [String(channelId)] : [String(channelId), String(ignNormalized)]);
+                WHERE ${publicLookupWhere(ignNormalized, this.searchAllServer)}
+            `, ignNormalized === null ? [scopeValue] : [scopeValue, String(ignNormalized)]);
             entry.expiresAt = Date.now() + 15_000;
             return Number(rows[0]?.total || 0);
         }).catch(error => {
@@ -1236,9 +1240,9 @@ class PvpScoutStore {
             const chunk = rootIds.slice(index, index + 400).map(String);
             const [rows] = await this.db.query(`
                 SELECT * FROM pvp_scout_messages
-                WHERE channel_id = ? AND root_message_id IN (${chunk.map(() => '?').join(',')}) AND is_deleted = 0
+                WHERE ${this.searchAllServer ? 'server' : 'channel_id'} = ? AND root_message_id IN (${chunk.map(() => '?').join(',')}) AND is_deleted = 0
                 ORDER BY created_at ASC, message_id ASC
-            `, [String(channelId), ...chunk]);
+            `, [this.searchAllServer ? this.server : String(channelId), ...chunk]);
             all.push(...rows.map(normalizeMessageRow));
         }
         return all;
@@ -1335,14 +1339,14 @@ class PvpScoutStore {
                 SELECT MAX(opponent_ign) AS opponent_ign, ign_normalized,
                        COUNT(*) AS report_count, MAX(created_at) AS last_scouted
                 FROM pvp_scout_messages
-                WHERE channel_id = ? AND message_id = root_message_id
+                WHERE ${this.searchAllServer ? 'server' : 'channel_id'} = ? AND message_id = root_message_id
                   AND (? = '' OR ign_normalized LIKE CONCAT(?, '%') ESCAPE '!') AND is_deleted = 0
                   AND classification IN ('scout','review')
                   AND review_status <> 'not_scout'
                   AND NOT (COALESCE(ign_source, '') = 'member_submission' AND review_status = 'pending')
                 GROUP BY ign_normalized
                 ORDER BY last_scouted DESC, opponent_ign ASC LIMIT ${term ? 25 : AUTOCOMPLETE_INDEX_LIMIT}
-                `, [String(channelId), term, prefix]);
+                `, [this.searchAllServer ? this.server : String(channelId), term, prefix]);
             } catch (error) {
                 const fallback = this.cachedAutocomplete(term, channelId);
                 if (fallback.length) return fallback;
@@ -1371,7 +1375,7 @@ class PvpScoutStore {
                         version: 4, channelId: this.channelId, names, reportCounts, lastScouted
                     });
                 } catch (error) {
-                    console.warn(`[CC LOG] Could not save scout autocomplete cache (${error.code || error.message}).`);
+                    console.warn(`[REVENANT LOG] Could not save scout autocomplete cache (${error.code || error.message}).`);
                 }
             }
             while (this.autocompleteCache.size > 100) {
