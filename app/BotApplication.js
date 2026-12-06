@@ -56,8 +56,14 @@ class BotApplication {
                 console.warn('[REVENANT LOG] config.json guildId is blank; slash-command registration is waiting for that ID.');
             }
 
-            const connected = await this.db.initPromise;
-            if (!connected) console.warn('[REVENANT LOG] Scouting database is not connected; add DB_HOST, DB_USER and DB_NAME to .env when ready.');
+            const [revenantConnected, scoutingConnected] = await Promise.all([
+                this.db.initPromise,
+                this.scoutDb?.initPromise ?? false
+            ]);
+            if (this.db?.hasRequiredConfig && !revenantConnected) {
+                console.warn('[REVENANT LOG] Revenant database is not connected; database-backed features will use their available fallback.');
+            }
+            if (!scoutingConnected) console.warn('[REVENANT LOG] Scouting database is not connected; configure SCOUT_DB_HOST, SCOUT_DB_USER and SCOUT_DB_NAME when ready.');
             await this.client.login(this.token);
         } catch (error) {
             console.error('[REVENANT LOG] Startup failed:', error.message);
@@ -68,8 +74,8 @@ class BotApplication {
     async onReady() {
         if (this.lifecycle.stopping) return;
         console.log(`[REVENANT LOG] Logged in as ${this.client.user.tag}`);
-        this.client.user.setPresence({ status: 'online', activities: [{ name: 'Silver scouting', type: ActivityType.Watching }] });
-        if (this.db.hasRequiredConfig) {
+        this.client.user.setPresence({ status: 'online', activities: [{ name: 'Revenant', type: ActivityType.Watching }] });
+        if (this.scoutDb?.hasRequiredConfig) {
             this.scoutServers.start().catch(error => console.error('[REVENANT LOG] Scout ingestion failed to start:', error.message));
         }
     }
@@ -79,11 +85,15 @@ class BotApplication {
         this.lifecycle.stopping = true;
         this.lifecycle.controller.abort();
         this.shutdownPromise = (async () => {
+            const commandStops = [...new Set(this.commandMap.values())]
+                .map(command => Promise.resolve().then(() => command.stop?.()));
             const cleanup = [
+                ...commandStops,
                 this.scoutServers.stop(),
                 this.scoutAuditLogger.flush(),
                 this.client.destroy(),
-                this.db.end()
+                this.db.end(),
+                this.scoutDb?.end?.()
             ];
             await Promise.allSettled(cleanup);
             for (const [signal, handler] of this.processHandlers) this.processObject.removeListener(signal, handler);

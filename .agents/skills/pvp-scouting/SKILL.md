@@ -28,6 +28,7 @@ Revenant ingests PvP scouting messages from one configured Silver channel. It ar
 - Delayed staff-review screenshot refreshes stay bound to the displayed archive filter and must not update a reply after its controls switch to another archive.
 - Keep source message IDs, reply links, report dates, report grouping, and review history intact. Distinct battles remain distinct unless the existing explicit reply/link rules join them.
 - Preserve staff overrides, correction windows, edit review decisions, and learned review evidence when reparsing or refreshing reports. Do not treat uncertain OCR output as confirmed member or staff input.
+- Scouting reads and writes only through the `SCOUT_DB_*` pool; standard `DB_*` is reserved for Revenant features. Keep the two database names distinct.
 - Preserve database retry and shutdown behavior, the shared OCR worker queue, image download limits, and refreshed attachment handling.
 - SQL definitions and readers/writers must remain compatible. Do not delete or reset live database or ignored runtime recovery data as routine cleanup.
 

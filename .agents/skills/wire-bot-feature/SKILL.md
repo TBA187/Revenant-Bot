@@ -9,13 +9,13 @@ Use this skill when a feature needs configuration, a store, an event listener, a
 
 ## Configuration and dependencies
 
-- Put Discord guild, channel, and role IDs in `config.json`; keep IDs as strings. Put bot credentials and database connection values in `.env` and `.env.example`, never in JSON tracked by Git.
+- Put Discord guild, channel, and role IDs in `config.json`; keep IDs as strings. Put bot credentials and database connection values in `.env` and `.env.example`, never in JSON tracked by Git. Standard `DB_*` is Revenant storage; only scouting uses shared `SCOUT_DB_*`.
 - Create shared services once in `app/createBotApplication.js` and pass them through `commandConfig`. Do not construct database stores or long-lived services inside a command.
 - Keep user-facing commands in `commands/`, shared feature code in `features/`, event modules in `events/`, and generic helpers in `utils/`.
 
 ## Database and durable files
 
-- Reuse `db/db-conn.js` and feature stores. Parameterize values, preserve transaction and retry behavior, and provide SQL definitions for new tables in `sql/` when needed.
+- Reuse `db/db-conn.js` for Revenant features and the separate `SCOUT_DB_*` pool only for scouting. Parameterize values, preserve transaction and retry behavior, and provide SQL definitions for new tables in `sql/` when needed.
 - Do not add a database dependency for a feature that can use static data. Scouting requires MySQL; JSON caches are not a replacement for its archive.
 - Store durable recovery state through `utils/jsonFile.js` where appropriate. Do not delete ignored runtime state during routine cleanup.
 
