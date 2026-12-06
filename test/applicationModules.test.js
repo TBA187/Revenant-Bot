@@ -19,27 +19,11 @@ test('module discovery preserves the one-level boundary that keeps nested helper
     assert.deepEqual(modules.map(entry => entry.basePath + entry.file), ['./commands/pvp-king/pvp_crown.js', './commands/ping.js']);
 });
 
-test('XP event gating retains guild/message/reaction lookup and skips DMs, disabled guilds and shutdown', async () => {
-    const client = new EventEmitter(), calls = [], errors = [];
-    const lifecycle = { stopping: false };
-    const commandConfig = { guildSettingsCache: new Map([['enabled', { xpEnabled: true }]]) };
-    registerEvents({ client, lifecycle, commandConfig,
-        consoleObject: { log() {}, error: error => errors.push(error) },
-        modules: [{ file: 'xpMessageHandler.js', basePath: './events/levels/',
-            event: { name: 'activity', execute: (...args) => calls.push(args) } }] });
-    const forms = [{ guild: { id: 'enabled' } }, { message: { guild: { id: 'enabled' } } }, { guildId: 'enabled' }];
-    for (const input of [...forms, {}, { guildId: 'disabled' }]) client.emit('activity', input);
-    lifecycle.stopping = true;
-    client.emit('activity', forms[0]);
-    assert.equal(calls.length, 3);
-    calls.forEach((args, i) => { assert.equal(args[0], forms[i]); assert.equal(args[1], commandConfig); });
-    assert.deepEqual(errors, []);
-});
-
 test('registered events observe sync throws and async rejections and preserve once listeners', async () => {
     const client = new EventEmitter(), errors = [];
+    const lifecycle = { stopping: false };
     const syncError = new Error('sync'), asyncError = new Error('async');
-    registerEvents({ client, lifecycle: { stopping: false }, commandConfig: {},
+    registerEvents({ client, lifecycle, commandConfig: {},
         consoleObject: { log() {}, error: (...args) => errors.push(args) },
         modules: [
             { file: 'sync.js', event: { name: 'sync', once: true, execute() { throw syncError; } } },
@@ -48,6 +32,10 @@ test('registered events observe sync throws and async rejections and preserve on
     client.emit('sync'); client.emit('sync'); client.emit('async');
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(errors.map(args => args[1]), [syncError, asyncError]);
+    lifecycle.stopping = true;
+    client.emit('async');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(errors.length, 2);
 });
 
 test('cooldowns retain expiry and server keys while sweeping inactive users', () => {

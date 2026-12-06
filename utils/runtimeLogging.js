@@ -9,10 +9,11 @@ const { formatTimestamp, stripBotLogPrefix } = require('./logFormat.js');
 const { createMonthlyFileHandler } = require('./logFiles.js');
 
 const DEFAULT_LOG_PATH = 'data/logs/revenant.log';
-const DEFAULT_LOG_RETENTION_MONTHS = 12;
-const DEFAULT_LOG_MAX_TOTAL_MIB = 100;
-const DEFAULT_LOG_MIN_FREE_MIB = 100;
-const DEFAULT_LOG_CLEANUP_TARGET_FREE_MIB = 150;
+const DEFAULT_LOG_RETENTION_MONTHS = 3;
+const DEFAULT_LOG_MAX_TOTAL_MIB = 12;
+const DEFAULT_LOG_MAX_ACTIVE_MIB = 4;
+const DEFAULT_LOG_MIN_FREE_MIB = 16;
+const DEFAULT_LOG_CLEANUP_TARGET_FREE_MIB = 24;
 const LOG_MAINTENANCE_CHECK_MS = 60 * 60 * 1000;
 const installedStreams = new WeakMap();
 
@@ -34,6 +35,7 @@ function createFileLogHandler({
             retentionMonths: retentionMonths || envInteger(env, 'BOT_LOG_RETENTION_MONTHS', DEFAULT_LOG_RETENTION_MONTHS, 1),
             maxTotalMib: maxTotalMib == null
                 ? envInteger(env, 'BOT_LOG_MAX_TOTAL_MIB', DEFAULT_LOG_MAX_TOTAL_MIB, 0) : Math.max(0, Math.trunc(maxTotalMib)),
+            maxActiveMib: envInteger(env, 'BOT_LOG_MAX_ACTIVE_MIB', DEFAULT_LOG_MAX_ACTIVE_MIB, 1),
             minFreeMib: minFreeMib == null
                 ? envInteger(env, 'BOT_LOG_MIN_FREE_MIB', DEFAULT_LOG_MIN_FREE_MIB, 0) : Math.max(0, Math.trunc(minFreeMib)),
             cleanupTargetFreeMib: cleanupTargetFreeMib == null
@@ -198,10 +200,14 @@ function installRuntimeLogging({
     fileHandler = createFileLogHandler({ env, now })
 } = {}) {
     const rawStderrWrite = stderr.write.bind(stderr);
+    let lastFileErrorAt = -Infinity;
     const reportFileError = error => {
+        const timestamp = now();
+        if (timestamp.getTime() - lastFileErrorAt < LOG_MAINTENANCE_CHECK_MS) return;
+        lastFileErrorAt = timestamp.getTime();
         // Bypass the mirror when reporting its own write failure to prevent recursion.
-        rawStderrWrite(formatTimestamp(now()) + ' File logging failed: '
-            + (error?.stack || String(error)) + '\n');
+        rawStderrWrite(formatTimestamp(timestamp) + ' File logging failed: '
+            + (error?.message || String(error)) + '\n');
     };
     const streams = installTimestampedConsole({ stdout, stderr, fileHandler, now, onFileError: reportFileError });
     let stopped = false;

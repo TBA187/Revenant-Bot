@@ -35,7 +35,8 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages,
             GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMessageReactions],
         partials: [Partials.GuildMember, Partials.User, Partials.Message, Partials.Reaction],
-        sweepers: { ...Options.DefaultSweeperSettings, messages: { interval: 3600, lifetime: 6 * 3600 } },
+        makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 25 }),
+        sweepers: { ...Options.DefaultSweeperSettings, messages: { interval: 1800, lifetime: 1800 } },
         rest: { makeRequest: createCallbackRecovery(discordTransport.makeRequest) }
     });
     const cooldowns = new CommandCooldowns();
@@ -54,7 +55,6 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         scoutArchiveRegistry: scoutServers,
         scoutRosterStore,
         scoutingEnabled: scoutDb.hasRequiredConfig,
-        guildMemberStore: scoutRosterStore,
         pvpScoutStore: silver.store,
         pvpScoutIngestor: silver.ingestor,
         onCooldown: cooldowns.onCooldown.bind(cooldowns),

@@ -7,7 +7,8 @@ const { runtimeActivity } = require('./runtimeActivity.js');
 const { readContainerMemory, memoryPressureSample } = require('./runtimeHealth.js');
 const { readProcessRss } = require('./containerMemory.js');
 
-const OCR_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const OCR_IDLE_TIMEOUT_MS = 20_000;
+const OCR_MEMORY_BUDGET = 128 * 1024 * 1024;
 // Tesseract's memory grows with the pixels it receives and is only released when
 // the helper exits. After the width caps, screenshots up to 4K, phone portraits
 // and portrait photos stay below this; long scrolling screenshots are reduced.
@@ -18,7 +19,7 @@ const configuredSharp = new WeakSet();
 // every CPU advertised by the host, even in a small shared container.
 function configureImageMemory(sharp) {
     if (configuredSharp.has(sharp)) return;
-    sharp.cache({ memory: 16, files: 0, items: 32 });
+    sharp.cache({ memory: 4, files: 0, items: 8 });
     sharp.concurrency(1);
     configuredSharp.add(sharp);
 }
@@ -69,10 +70,8 @@ class OcrWorkerPool {
         this.idleTimer?.unref?.();
     }
 
-    // Serialize complete tasks, including their multiple recognize calls. All
-    // production OCR users share this queue, so Gold, Silver and forum scans
-    // never each allocate a Tesseract runtime at the same time.
-    // A label names the feature in memory reports while its task runs (for example "PvP Scout Gold").
+    // Serialize complete screenshot tasks, including their multiple OCR passes,
+    // so only one image pipeline uses the shared worker at a time.
     run(task, { maintenance = false, label = null } = {}) {
         this.pending++;
         if (!maintenance) this.tasksStarted++;
@@ -153,11 +152,12 @@ class OcrWorkerPool {
         try {
             const memory = await this.containerMemory().catch(() => null);
             const ocrRss = !memory && this.worker?.processId
-                ? await this.processRss(this.worker.processId).catch(() => null) : null;
+                ? (await this.processRss(this.worker.processId).catch(() => null)) ?? this.worker.memorySnapshot?.()?.rss ?? null
+                : null;
             // Use the same cache-adjusted usage and capped budget as runtime alerts.
             const { used, limit } = memoryPressureSample(memory, memory ? 0 : this.rssUsage(), ocrRss, this.lastKnownMemoryLimit);
             if (memory?.limit) this.lastKnownMemoryLimit = limit;
-            return used >= limit * 0.85;
+            return used >= Math.min(limit, OCR_MEMORY_BUDGET) * 0.85;
         } catch { return false; }
     }
 

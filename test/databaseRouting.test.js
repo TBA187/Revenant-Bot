@@ -38,7 +38,7 @@ test('application creates only the shared scouting pool and routes scout stores 
     assert.equal(app.commandConfig.scoutDb, undefined);
     const owned = app.commandConfig.scoutRosterStore.db;
     assert.strictEqual(owned, scoutingDb);
-    assert.strictEqual(app.commandConfig.guildMemberStore.db, owned);
+    assert.equal(app.commandConfig.guildMemberStore, undefined);
     assert.strictEqual(app.commandConfig.pvpScoutStore.db, owned);
     assert.strictEqual(app.scoutServers.get('silver').store.db, owned);
     await app.scoutServers.get('gold').store.ensureSchema();

@@ -1,9 +1,7 @@
 // Reads Discord-hosted screenshots in memory and finds result cards before running OCR.
 'use strict';
 
-const sharp = require('sharp');
 const { ocrWorkerPoolFor, configureImageMemory, MAX_OCR_PIXELS } = require('../../utils/runtimeMemoryOcr.js');
-configureImageMemory(sharp);
 const { candidateFromOcr, closeIgnSpelling, nameFromResultLine, normalizeIgn, ocrMisreadOf,
     opponentFromBattleBanner } = require('./PvpScoutParser.js');
 
@@ -359,7 +357,7 @@ function detectTeamRegion(lines, width, height, ign) {
 
 class PvpScoutOcr {
     constructor(options = {}) {
-        this.sharp = options.sharp || sharp;
+        this.sharp = options.sharp;
         this.fetch = options.fetch || globalThis.fetch;
         this.workerPool = ocrWorkerPoolFor(options);
         this.maxImageBytes = options.maxImageBytes || MAX_IMAGE_BYTES;
@@ -445,6 +443,11 @@ class PvpScoutOcr {
         };
         try {
             const { buffer } = await this.download(attachment.url);
+            // The main bot queues metadata only. Load libvips where pixels are actually processed.
+            if (!this.sharp) {
+                this.sharp = require('sharp');
+                configureImageMemory(this.sharp);
+            }
             const original = await this.sharp(buffer, { limitInputPixels: MAX_IMAGE_PIXELS }).metadata();
             if (!original.width || !original.height || original.width * original.height > MAX_IMAGE_PIXELS) {
                 throw new Error('Image dimensions exceed the processing limit.');

@@ -41,7 +41,7 @@ class BotApplication {
         try {
             const definitions = loadCommands({ rootPath: this.rootPath, commandConfig: this.commandConfig,
                 commandMap: this.commandMap });
-            const { modules } = loadEvents({ rootPath: this.rootPath });
+            const modules = loadEvents({ rootPath: this.rootPath });
             registerEvents({ modules, client: this.client, commandConfig: this.commandConfig,
                 lifecycle: this.lifecycle, consoleObject: console });
 

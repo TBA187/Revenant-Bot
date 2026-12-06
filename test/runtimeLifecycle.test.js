@@ -142,3 +142,13 @@ test('failed OCR workers are discarded and the next task can create a healthy wo
 test('injected OCR factories receive isolated pools', () => {
     assert.notEqual(ocrWorkerPoolFor({ workerFactory: async () => ({}) }), ocrWorkerPoolFor({ workerFactory: async () => ({}) }));
 });
+test('OCR recycles at the Revenant memory budget even if the host limit is larger or missing', async () => {
+    const MiB = 1024 * 1024;
+    let container = { used: 120 * MiB, workingSet: 100 * MiB, limit: 512 * MiB };
+    const pool = new OcrWorkerPool({ containerMemory: async () => container, rssUsage: () => 110 * MiB });
+    assert.equal(await pool.memoryPressure(), false);
+    container = { used: 110 * MiB, limit: 512 * MiB };
+    assert.equal(await pool.memoryPressure(), true);
+    container = null;
+    assert.equal(await pool.memoryPressure(), true);
+});

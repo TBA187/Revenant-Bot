@@ -1,6 +1,6 @@
 /**
  * @fileoverview Write monthly bot logs and maintain retention, storage caps and free-space targets.
- * Remove completed monthly files when needed while always preserving the active log.
+ * Rotate the active file at its size limit and prune completed logs.
  */
 'use strict';
 
@@ -25,6 +25,7 @@ function escapeRegex(value) {
 class MonthlyFileHandler {
     constructor(basePath, retentionMonths, {
         maxTotalBytes = 0,
+        maxActiveBytes = 0,
         minFreeBytes = 0,
         cleanupTargetFreeBytes = 0,
         now = () => new Date(),
@@ -33,6 +34,7 @@ class MonthlyFileHandler {
         this.basePath = path.resolve(basePath);
         this.retentionMonths = retentionMonths;
         this.maxTotalBytes = nonnegativeInteger(maxTotalBytes);
+        this.maxActiveBytes = nonnegativeInteger(maxActiveBytes);
         this.minFreeBytes = nonnegativeInteger(minFreeBytes);
         this.cleanupTargetFreeBytes = Math.max(this.minFreeBytes, nonnegativeInteger(cleanupTargetFreeBytes));
         this.baseFilename = '';
@@ -40,19 +42,31 @@ class MonthlyFileHandler {
         this._now = now;
         this._fd = null;
         this._month = null;
+        this._activeBytes = 0;
         this._pendingMaintenanceMessages = [];
 
         const parsed = path.parse(this.basePath);
         this._directory = parsed.dir;
         this._stem = parsed.name;
         this._suffix = parsed.ext || '.log';
-        this._namePattern = new RegExp('^' + escapeRegex(this._stem) + '-\\d{4}-\\d{2}' + escapeRegex(this._suffix) + '$');
+        this._namePattern = new RegExp('^' + escapeRegex(this._stem) + '-(\\d{4}-\\d{2})(?:-previous)?' + escapeRegex(this._suffix) + '$');
         this._openForMonth(this._now());
     }
 
     write(formattedText) {
         this._openForMonth(this._now());
-        this._fs.writeFileSync(this._fd, String(formattedText) + '\n', { encoding: 'utf8' });
+        let entry = String(formattedText) + '\n';
+        let size = Buffer.byteLength(entry);
+        if (this.maxActiveBytes && size > this.maxActiveBytes) {
+            entry = '[Log entry exceeded the file size limit. Full entry is available in the console.]\n';
+            size = Buffer.byteLength(entry);
+            if (size > this.maxActiveBytes) return;
+        }
+        if (this.maxActiveBytes && this._activeBytes + size > this.maxActiveBytes) {
+            this._rotateActive();
+        }
+        this._fs.writeFileSync(this._fd, entry, { encoding: 'utf8' });
+        this._activeBytes += size;
     }
 
     close() {
@@ -81,6 +95,25 @@ class MonthlyFileHandler {
         this._fd = this._fs.openSync(filename, 'a');
         this._month = month;
         this.baseFilename = filename;
+        this._activeBytes = this._fileSize(filename);
+        try {
+            if (this.maxActiveBytes && this._activeBytes > this.maxActiveBytes) this._rotateActive();
+            else this._pendingMaintenanceMessages.push(...this._pruneOldLogs());
+        } catch (error) {
+            this.close();
+            throw error;
+        }
+    }
+
+    _rotateActive() {
+        const previous = path.join(this._directory, this._stem + '-' + this._month + '-previous' + this._suffix);
+        this.close();
+        try {
+            this._fs.renameSync(this.baseFilename, previous);
+        } finally {
+            this._fd = this._fs.openSync(this.baseFilename, 'a');
+            this._activeBytes = this._fileSize(this.baseFilename);
+        }
         this._pendingMaintenanceMessages.push(...this._pruneOldLogs());
     }
 
@@ -115,13 +148,13 @@ class MonthlyFileHandler {
         let files = this._matchingLogFiles().sort().reverse();
         const deleted = [];
         const currentPath = this._month ? this._monthlyPath(this._month) : null;
-        const retained = new Set(files.includes(currentPath) ? [currentPath] : []);
+        const retainedMonths = new Set(this._month ? [this._month] : []);
         for (const filename of files) {
-            if (retained.size >= this.retentionMonths) break;
-            retained.add(filename);
+            if (retainedMonths.size >= this.retentionMonths) break;
+            retainedMonths.add(this._namePattern.exec(path.basename(filename))[1]);
         }
         for (const filename of files) {
-            if (retained.has(filename)) continue;
+            if (retainedMonths.has(this._namePattern.exec(path.basename(filename))[1])) continue;
             try {
                 this._fs.unlinkSync(filename);
                 deleted.push(filename);
@@ -167,12 +200,14 @@ class MonthlyFileHandler {
 function createMonthlyFileHandler(basePath, {
     retentionMonths,
     maxTotalMib,
+    maxActiveMib = 0,
     minFreeMib,
     cleanupTargetFreeMib,
     ...overrides
 }) {
     return new MonthlyFileHandler(basePath, retentionMonths, {
         maxTotalBytes: maxTotalMib * MIB,
+        maxActiveBytes: maxActiveMib * MIB,
         minFreeBytes: minFreeMib * MIB,
         cleanupTargetFreeBytes: cleanupTargetFreeMib * MIB,
         ...overrides

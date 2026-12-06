@@ -29,7 +29,7 @@ Revenant ingests PvP scouting messages from one configured Silver channel. It ar
 - Keep source message IDs, reply links, report dates, report grouping, and review history intact. Distinct battles remain distinct unless the existing explicit reply/link rules join them.
 - Preserve staff overrides, correction windows, edit review decisions, and learned review evidence when reparsing or refreshing reports. Do not treat uncertain OCR output as confirmed member or staff input.
 - Scouting reads and writes only through the shared `SCOUT_DB_*` pool. The shared tables hold reports from both guilds. Revenant scopes updates to its configured Silver channel and roster operations to its guild. Keep this pool exclusive to scouting.
-- Preserve database retry and shutdown behavior, the shared OCR worker queue, image download limits, and refreshed attachment handling.
+- Preserve database retry and shutdown behavior, the shared OCR worker queue, image download limits, and refreshed attachment handling. Native image processing loads in the OCR helper. Revenant uses a 128 MiB memory budget for recycling and a 20-second OCR idle timeout. Check `scripts/trim-ocr-assets.js` when changing Tesseract versions.
 - Crow Control owns the scouting schema. Keep readers and writers compatible with the existing tables. Do not delete or reset live database or ignored runtime recovery data as routine cleanup.
 
 ## Change guidance

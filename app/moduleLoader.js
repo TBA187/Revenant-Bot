@@ -33,19 +33,10 @@ function loadCommands({ rootPath, commandConfig, commandMap, fileSystem, load = 
 }
 
 function loadEvents({ rootPath, fileSystem, load = require }) {
-    const prefixCommands = [];
-    const modules = discoverModules(rootPath, 'events', fileSystem).map(entry => {
-        const event = load(entry.path);
-        if (typeof event.register === 'function' || (event.name && typeof event.execute === 'function')) {
-            prefixCommands.push(...(event.prefixCommands || []));
-        }
-        return { ...entry, event };
-    });
-    return { modules, prefixCommands };
+    return discoverModules(rootPath, 'events', fileSystem).map(entry => ({ ...entry, event: load(entry.path) }));
 }
 
 function registerEvents({ modules, client, commandConfig, lifecycle, consoleObject = console }) {
-    const { logChannelID, guildSettingsCache } = commandConfig;
     // EventEmitter does not await listeners. Observe both thrown errors and rejected promises here.
     const listen = (name, handler, once = false) => {
         client[once ? 'once' : 'on'](name, (...args) => {
@@ -58,38 +49,11 @@ function registerEvents({ modules, client, commandConfig, lifecycle, consoleObje
         });
     };
     for (const { file, basePath, event } of modules) {
-        if (file === 'memberExit.js') {
-            event.initializeTimeoutTracking(client, commandConfig);
-            listen('guildMemberRemove', member => event.handleMemberRemove(member, logChannelID));
-            listen('guildBanAdd', ban => event.handleGuildBanAdd(ban, logChannelID));
-            listen('guildBanRemove', ban => event.handleGuildBanRemove(ban, logChannelID));
-            listen('guildMemberUpdate', (oldM, newM) => event.handleGuildMemberUpdate(oldM, newM, logChannelID));
-        } else if (file === 'channelLogs.js') {
-            listen('channelCreate', channel => event.handleChannelCreate(channel, commandConfig));
-            listen('channelDelete', channel => event.handleChannelDelete(channel, commandConfig));
-            listen('channelUpdate', (oldC, newC) => event.handleChannelUpdate(oldC, newC, commandConfig));
-        } else if (file === 'integrationLogs.js') {
-            listen('webhooksUpdate', channel => event.handleWebhookUpdate(channel, commandConfig));
-        } else if (file === 'threadLogs.js') {
-            listen('threadCreate', thread => event.handleThreadCreate(thread, commandConfig));
-            listen('threadDelete', thread => event.handleThreadDelete(thread, commandConfig));
-            listen('threadUpdate', (oldT, newT) => event.handleThreadUpdate(oldT, newT, commandConfig));
-        } else if (file === 'userUpdatesLogger.js') {
-            listen('userUpdate', (oldU, newU) => event.handleUserUpdate(oldU, newU, commandConfig));
-            listen('guildMemberUpdate', (oldM, newM) => event.handleGuildMemberUpdate(oldM, newM, commandConfig));
-        } else if (typeof event.register === 'function') {
+        if (typeof event.register === 'function') {
             event.register(client, commandConfig);
             consoleObject.log(`[REVENANT LOG] Registered Event Group: ${basePath}${file}`);
         } else if (event.name && typeof event.execute === 'function') {
-            const isXPFile = file.toLowerCase().startsWith('xp');
-            listen(event.name, (...args) => {
-                if (isXPFile) {
-                    const data = args[0];
-                    const guildId = data?.guild?.id || data?.message?.guild?.id || data?.guildId;
-                    if (!guildId || !guildSettingsCache.get(String(guildId))?.xpEnabled) return;
-                }
-                return event.execute(...args, commandConfig);
-            }, event.once);
+            listen(event.name, (...args) => event.execute(...args, commandConfig), event.once);
             consoleObject.log(`[REVENANT LOG] Registered Event: ${event.name} (${basePath}${file})`);
         }
     }

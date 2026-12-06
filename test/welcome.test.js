@@ -75,9 +75,9 @@ test('the join message uses Spanish channel guidance, the member avatar and the 
     assert.deepEqual(payload.allowedMentions, { users: [MEMBER_ID] });
     const embed = payload.embeds[0].toJSON();
     assert.match(embed.description, /\*\*Bienvenido al servidor de ¡REVENANT! Disfruta tu estadía aquí\.\*\*/u);
-    assert.match(embed.description, /**📖 Reglas y roles: <#689618210458173490>**/u);
-    assert.match(embed.description, /**🚨 Anuncios: <#536748676970971172>**/u);
-    assert.match(embed.description, /**📚 Guías: <#1413715159775576114>**/u);
+    assert.match(embed.description, /\*\*📖 Reglas y roles: <#689618210458173490>\*\*/u);
+    assert.match(embed.description, /\*\*🚨 Anuncios: <#536748676970971172>\*\*/u);
+    assert.match(embed.description, /\*\*📚 Guías: <#1413715159775576114>\*\*/u);
     assert.doesNotMatch(embed.description, /Equipos PvP|Dungeon Top/u);
     assert.equal(embed.thumbnail.url, 'https://example.com/avatar.png');
     assert.equal(embed.image.url, 'attachment://revenant_banner.webp');

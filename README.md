@@ -19,6 +19,12 @@ Revenant is a Node.js Discord bot for Pokémon Revolution Online. Its features i
 
 The bot registers guild slash commands when `guildId` is set. Scouting is the only feature that uses MySQL, through the shared scouting connection. Dungeon recruitment stores active runs in `data/dungeon_runs.json`. Other commands do not require MySQL. Keep `.env` private and do not commit it.
 
+## Hosting limits
+
+FPS.ms installs dependencies with `npm install` on start. Deploy the project files, including `package-lock.json` and `scripts/`, and let npm build `node_modules` on the host. The install hook removes Tesseract’s unused browser bundles.
+
+File logs under `data/logs/` rotate at 4 MiB per active file and retain up to three months, with a 12 MiB total cleanup target. The FPS.ms console continues to show the bot’s current output.
+
 ## Commands
 
 - `/scout` searches Silver by default. Silver includes published reports from both guilds. Gold and Cross Server are also available. Reports display their Discord guild of origin. Revenant ingests reports only from its Silver channel.

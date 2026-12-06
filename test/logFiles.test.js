@@ -242,3 +242,37 @@ test('factory uses MiB units and handler surfaces write errors for the runtime l
     const broken = logs.handler({ fsImpl });
     assert.throws(() => broken.write('failure'), /disk full/);
 });
+
+test('active logs rotate by UTF-8 bytes and keep one previous file for the month', t => {
+    const logs = fixture(t);
+    const handler = logs.handler({ maxActiveBytes: 10 });
+    handler.write('ééé');
+    handler.write('12345');
+    assert.equal(logs.read('revenant-2026-10-previous.log'), 'ééé\n');
+    handler.write('new');
+    handler.write('last');
+    assert.equal(logs.read('revenant-2026-10.log'), 'last\n');
+    assert.equal(logs.read('revenant-2026-10-previous.log'), '12345\nnew\n');
+});
+
+test('an oversized log from a prior run rotates before more content is appended', t => {
+    const logs = fixture(t);
+    const previous = 'revenant-2026-10-previous.log';
+    logs.seed('revenant-2026-10.log', 'oversized existing log');
+    logs.seed('dungeon_runs.json', '{}');
+    const handler = logs.handler({ maxActiveBytes: 10 });
+    handler.write('current');
+    assert.equal(logs.read(previous), 'oversized existing log');
+    assert.equal(logs.read('revenant-2026-10.log'), 'current\n');
+    assert.equal(logs.read('dungeon_runs.json'), '{}');
+});
+
+test('rotated and active logs from the same month count as one month of retention', t => {
+    const logs = fixture(t);
+    logs.seed('revenant-2026-08.log');
+    logs.seed('revenant-2026-09.log');
+    logs.seed('revenant-2026-09-previous.log');
+    const handler = logs.handler({ maxActiveBytes: 10 }, 2);
+    assert.deepEqual(logs.names(), ['revenant-2026-09-previous.log', 'revenant-2026-09.log', 'revenant-2026-10.log']);
+    assert.deepEqual(handler.enforceLimits(), [deletedMessage(1)]);
+});
