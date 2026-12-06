@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { MonthlyFileHandler, createMonthlyFileHandler, MIB } = require('../utils/logFiles');
 
-const KEPT_ACTIVE = 'Log maintenance could not reach its configured storage target without deleting the active monthly log; the active log was kept.';
+const KEPT_ACTIVE = 'Log maintenance could not reach its configured storage target. The active monthly log was kept; check log size and available disk space.';
 const deletedMessage = count => 'Log maintenance deleted ' + count + ' completed monthly log file(s) to enforce retention/storage limits.';
 
 function fixture(t) {
@@ -115,7 +115,7 @@ test('storage cap never truncates or deletes an oversized active monthly log', t
     logs.seed('revenant-2026-10.log', 'active log is bigger than the cap');
     const handler = logs.handler({ maxTotalBytes: 1 });
     assert.deepEqual(logs.names(), ['revenant-2026-10.log']);
-    assert.deepEqual(handler.enforceLimits(), [deletedMessage(1), KEPT_ACTIVE, KEPT_ACTIVE]);
+    assert.deepEqual(handler.enforceLimits(), [deletedMessage(1), KEPT_ACTIVE]);
     handler.write('logging continues');
     assert.equal(logs.read('revenant-2026-10.log'), 'active log is bigger than the caplogging continues\n');
 });
@@ -163,7 +163,7 @@ test('low disk target is clamped to the minimum and active logs survive unrecove
         fsImpl: fsWithFreeBytes(() => 10)
     });
     assert.equal(handler.cleanupTargetFreeBytes, 100);
-    assert.deepEqual(handler.enforceLimits(), [deletedMessage(1), KEPT_ACTIVE, KEPT_ACTIVE]);
+    assert.deepEqual(handler.enforceLimits(), [deletedMessage(1), KEPT_ACTIVE]);
     assert.deepEqual(logs.names(), ['revenant-2026-10.log']);
 });
 

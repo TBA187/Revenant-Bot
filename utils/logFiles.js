@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const MIB = 1024 * 1024;
-const CAPACITY_WARNING = 'Log maintenance could not reach its configured storage target without deleting the active monthly log; the active log was kept.';
+const CAPACITY_WARNING = 'Log maintenance could not reach its configured storage target. The active monthly log was kept; check log size and available disk space.';
 
 function nonnegativeInteger(value) {
     return Math.max(0, Math.trunc(Number(value) || 0));
@@ -65,7 +65,7 @@ class MonthlyFileHandler {
     enforceLimits() {
         const messages = this._pendingMaintenanceMessages.splice(0);
         messages.push(...this._pruneOldLogs());
-        return messages;
+        return messages.filter((message, index) => message !== CAPACITY_WARNING || messages.indexOf(message) === index);
     }
 
     _monthlyPath(month) {
