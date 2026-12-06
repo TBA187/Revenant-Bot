@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const { EventEmitter } = require('node:events');
 const { loadCommands } = require('../app/moduleLoader.js');
 const { createInteractionHandler } = require('../app/interactionRouter.js');
@@ -116,17 +118,22 @@ test('/scout defaults to Silver and exposes Gold, Silver and Cross Server in bot
     assert.equal(select.options.find(option => option.default).value, 'silver');
 });
 
-test('command registration contains Revenant scouting and Random PvP without a server setup prompt', () => {
+test('command registration contains Revenant features without a server setup prompt', t => {
     const commandMap = new Map();
-    const definitions = loadCommands({ rootPath: path.resolve(__dirname, '..'), commandConfig: {}, commandMap });
+    const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'revenant-command-load-'));
+    t.after(async () => {
+        await Promise.allSettled([...new Set(commandMap.values())].map(command => command.stop?.()));
+        fs.rmSync(tempDirectory, { recursive: true, force: true });
+    });
+    const definitions = loadCommands({ rootPath: path.resolve(__dirname, '..'),
+        commandConfig: { dungeonRunsFile: path.join(tempDirectory, 'dungeon_runs.json') }, commandMap });
     const names = definitions.map(definition => definition.name).sort();
-    assert.deepEqual(names, ['randompvp', 'scout', 'scout-review', 'scout-settings', 'scout-stats']);
+    assert.deepEqual(names, ['Edit Bot Embed (Officer)', 'dungeon_reminders', 'forlorn', 'hoopa', 'meloetta', 'randompvp', 'scout', 'scout-review', 'scout-settings', 'scout-stats', 'send_message', 'victini', 'welcome', 'xmas_dungeon']);
     assert.equal(names.includes('scout-server-settings'), false);
     const settings = definitions.find(definition => definition.name === 'scout-settings');
     assert.equal(settings.options.some(option => option.name === 'server'), false);
     assert.equal(settings.description.toLowerCase().includes('select server roles'), false);
 });
-
 test('a fake database serves Silver report counts without a MySQL service', async () => {
     const fake = createFakeDatabase({ reportCount: 2 });
     const store = new PvpScoutStore({ db: fake.db, server: 'silver', channelId: 'silver-intake' });

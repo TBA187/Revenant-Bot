@@ -4,42 +4,51 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const { Events } = require('discord.js');
 const { BotApplication } = require('../app/BotApplication.js');
 const { createBotApplication } = require('../app/createBotApplication.js');
 const { OcrWorkerPool, ocrWorkerPoolFor } = require('../utils/runtimeMemoryOcr.js');
 
-function applicationFixture({ databaseConfigured = false } = {}) {
+function applicationFixture({ databaseConfigured = false, revenantDatabaseConfigured = false } = {}) {
+    const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'revenant-runtime-'));
     const client = new EventEmitter();
     const processObject = new EventEmitter();
-    const calls = { login: [], destroy: 0, databaseEnd: 0, scoutStarts: 0, scoutStops: 0, auditFlushes: 0, logStops: 0, presence: [] };
+    const calls = { login: [], destroy: 0, databaseEnd: 0, scoutingDatabaseEnd: 0, scoutStarts: 0, scoutStops: 0, auditFlushes: 0, logStops: 0, presence: [] };
     client.user = { tag: 'Revenant Test Bot', setPresence: value => calls.presence.push(value) };
     client.login = async token => { calls.login.push(token); return 'connected'; };
     client.destroy = () => { calls.destroy++; };
     const lifecycle = { stopping: false, controller: new AbortController() };
     Object.defineProperty(lifecycle, 'signal', { get: () => lifecycle.controller.signal });
+    const revenantDb = { hasRequiredConfig: revenantDatabaseConfigured, initPromise: Promise.resolve(false), async end() { calls.databaseEnd++; } };
+    const scoutDb = { hasRequiredConfig: databaseConfigured, initPromise: Promise.resolve(false), async end() { calls.scoutingDatabaseEnd++; } };
     const scoutServers = {
         contexts: () => [], searchContexts: () => [],
         async start() { calls.scoutStarts++; },
         async stop() { calls.scoutStops++; }
     };
+    const commandConfig = { db: revenantDb, client, guildId: '', pvpScoutStore: null, pvpScoutIngestor: null,
+        scoutServer: 'silver', dungeonRunsFile: path.join(tempDirectory, 'dungeon_runs.json') };
     const app = new BotApplication({
         appConfig: { guildId: '' }, runtimeLogging: { stop() { calls.logStops++; } }, processObject,
         rootPath: path.resolve(__dirname, '..'), token: 'test-token', clientId: 'test-client', client,
-        commandConfig: { client, guildId: '', pvpScoutStore: null, pvpScoutIngestor: null, scoutServer: 'silver' },
-        commandMap: new Map(), scoutServers,
+        commandConfig, commandMap: new Map(), scoutServers,
         scoutAuditLogger: { async flush() { calls.auditFlushes++; } },
-        lifecycle, db: { hasRequiredConfig: databaseConfigured, initPromise: Promise.resolve(false), async end() { calls.databaseEnd++; } }
+        lifecycle, db: revenantDb, scoutDb
     });
-    return { app, calls, client, lifecycle, processObject };
+    return { app, calls, client, lifecycle, processObject, cleanup: () => fs.rmSync(tempDirectory, { recursive: true, force: true }) };
 }
 
-test('bot bootstrap loads Revenant commands, skips database work and shuts down idempotently', async () => {
+test('bot bootstrap loads Revenant commands, skips database work and shuts down idempotently', async t => {
     const f = applicationFixture();
+    t.after(f.cleanup);
     await f.app.start();
+    assert.strictEqual(f.app.commandConfig.db, f.app.db);
+    assert.equal(f.app.commandConfig.scoutDb, undefined);
     assert.deepEqual(f.calls.login, ['test-token']);
-    assert.deepEqual([...f.app.commandMap.keys()].sort(), ['randompvp', 'scout', 'scout-review', 'scout-settings', 'scout-stats']);
-    assert.equal(f.client.listenerCount(Events.MessageCreate), 1);
+    assert.deepEqual([...f.app.commandMap.keys()].sort(), ['Edit Bot Embed (Officer)', 'dungeon_recruitment', 'dungeon_reminders', 'forlorn', 'hoopa', 'meloetta', 'randompvp', 'scout', 'scout-review', 'scout-settings', 'scout-stats', 'send_message', 'victini', 'welcome', 'xmas_dungeon']);
+    assert.equal(f.client.listenerCount(Events.MessageCreate), 2);
 
     f.client.emit(Events.ClientReady, f.client);
     await new Promise(resolve => setImmediate(resolve));
@@ -52,6 +61,7 @@ test('bot bootstrap loads Revenant commands, skips database work and shuts down 
     assert.equal(f.lifecycle.signal.aborted, true);
     assert.equal(f.calls.destroy, 1);
     assert.equal(f.calls.databaseEnd, 1);
+    assert.equal(f.calls.scoutingDatabaseEnd, 1);
     assert.equal(f.calls.scoutStops, 1);
     assert.equal(f.calls.auditFlushes, 1);
     assert.equal(f.calls.logStops, 1);
@@ -59,12 +69,21 @@ test('bot bootstrap loads Revenant commands, skips database work and shuts down 
     assert.equal(f.processObject.listenerCount('SIGTERM'), 0);
 });
 
-test('ready starts scout ingestion only when database configuration exists', async () => {
+test('ready starts scout ingestion only when the shared scouting database is configured', async t => {
     const f = applicationFixture({ databaseConfigured: true });
+    t.after(f.cleanup);
     await f.app.onReady();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.calls.scoutStarts, 1);
-    assert.equal(f.calls.presence[0].activities[0].name, 'Silver scouting');
+    assert.equal(f.calls.presence[0].activities[0].name, 'Revenant');
+});
+
+test('ready does not start scout ingestion from Revenant DB_* config alone', async t => {
+    const f = applicationFixture({ revenantDatabaseConfigured: true });
+    t.after(f.cleanup);
+    await f.app.onReady();
+    assert.equal(f.calls.scoutStarts, 0);
+    await f.app.shutdown('unit test');
 });
 
 test('application creation rejects missing Discord credentials before constructing database access', () => {

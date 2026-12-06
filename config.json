@@ -1,6 +1,18 @@
 {
   "botTimezone": "Etc/UTC",
   "guildId": "",
+  "welcomeChannelID": "",
+  "welcomeRulesChannelID": "",
+  "welcomeInfoChannelID": "",
+  "welcomeAnnouncementsChannelID": "",
+  "welcomeIntroductionChannelID": "",
+  "welcomeSelfRolesChannelID": "",
+  "welcomePvpQuestionsChannelID": "",
+  "welcomeTeamBuildingChannelID": "",
+  "welcomeDungeonChannelID": "",
+  "welcomePvpKingGoldChannelID": "",
+  "welcomePvpKingSilverChannelID": "",
+  "welcomeHelpChannelID": "",
   "ownerID": "",
   "leaderRoleID": "",
   "adminRoleID": "",
@@ -8,5 +20,9 @@
   "guildMemberRoleID": "",
   "officerChannelID": "",
   "logChannelID": "",
-  "pvpScoutingChannelID": ""
+  "pvpScoutingChannelID": "",
+  "ignoredLogChannels": [],
+  "blockedEditBotMsgChannels": [],
+  "dungeonChannelID": "",
+  "dungeonRoleID": ""
 }

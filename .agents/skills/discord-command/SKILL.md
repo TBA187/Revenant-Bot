@@ -11,7 +11,7 @@ description: Add or change Revenant slash commands, controls, and Discord event 
 
 - `app/moduleLoader.js` discovers `.js` files directly in `commands/` and one directory below it, then constructs each export with `new Command(commandConfig)`. Keep helpers in `features/` or `utils/` so the loader does not try to instantiate them.
 - Event modules belong in `events/` and are registered by the module loader's event contract.
-- Start with `/scout` or `/randompvp` for guild-member commands and `/scout-review` for staff access patterns.
+- Start with `/scout` or `/randompvp` for guild-member commands, `/welcome` for staff access patterns, and the message or dungeon feature skill for those larger flows.
 
 ## Command contract
 

@@ -2,7 +2,7 @@
 
 ## Project overview
 
-Revenant is a Discord bot for Pokémon Revolution Online built with Node.js, CommonJS, discord.js v14, and MySQL/MariaDB through `mysql2/promise`. Its current features are Silver PvP scouting and `/randompvp`, which reads a local Random PvP set catalog. Scouting ingests from one Silver channel; Gold and Cross Server lookup use the shared scouting database as read-only sources. The bot is intended to grow with additional guild features over time.
+Revenant is a Discord bot for Pokémon Revolution Online built with Node.js, CommonJS, discord.js v14, and MySQL/MariaDB through `mysql2/promise`. Its features include Silver PvP scouting, `/randompvp`, welcome messages, staff bot-message editing, and dungeon recruitment. `/randompvp` reads a local set catalog. Scouting ingests from one Silver channel; Gold and Cross Server lookup use the shared scouting database as read-only sources. The bot is intended to grow with additional guild features over time.
 
 ## Development commands
 
@@ -31,7 +31,9 @@ Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved v
 - Revenant ingests scouting messages from one configured Silver channel. Do not add a Gold intake channel or server-preference prompt. `/scout` defaults to Silver and keeps Gold, Silver, and Cross Server as search choices; Gold and Cross Server searches read shared database records without starting a Gold ingestor.
 - Keep each scouting row's original server identity, source message ID, reply links, dates, and review history. A Cross Server result must continue to show which server supplied each report.
 - Scout report submissions and staff review actions write to the configured Silver channel. Gold archive access is read-only in Revenant.
+- `SCOUT_DB_*` is shared with CC-Bot only for scouting. Standard `DB_*` belongs to Revenant for dungeon and future non-scout features. Keep the database names distinct and do not pass the scouting pool into non-scout commands.
 - `/randompvp` reads `features/random-pvp/randomPvpSets.json` and shared Pokémon parsing helpers. It must not depend on MySQL or other bot features to resolve the local catalog.
+- Keep welcome and message-builder permissions, channel references, private drafts, and Revenant asset usage aligned with `config.json`. Dungeon recruitment must retain its run locks, JSON recovery, deadline retry behavior, role mention controls, reminders, and shutdown cleanup.
 - Preserve meaningful differences in permissions, audiences, state changes, destinations, and retry behavior. Explain an intentional exclusion when a related flow is left unchanged.
 
 ## Discord interface and interactions
@@ -65,7 +67,7 @@ Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved v
 
 ## Database and durable state
 
-- Reuse `db/db-conn.js`, feature stores, transactions, and the existing retry/backoff behavior. Parameterize SQL values and release acquired connections.
+- Reuse the appropriate database connection, feature stores, transactions, and existing retry/backoff behavior. Revenant features use `db/db-conn.js` with `DB_*`; scouting uses a separate pool from `db/createDatabaseConnection.js` with `SCOUT_DB_*`. Parameterize SQL values and release acquired connections.
 - Preserve `STORAGE_MODE` semantics where used. JSON caches and recovery files do not replace the MySQL database required by scouting.
 - Preserve stable record IDs, statuses, source links, pending operations, and replay order. A timeout may leave a write's outcome uncertain; retries must not duplicate records or external delivery.
 - Persist recovery work before relying on later synchronization. Clear pending work only after confirmed success and retain protection against stale database snapshots overwriting newer local state.
@@ -80,6 +82,8 @@ Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved v
 - Use the shared OCR queue and helper process in `utils/runtimeMemoryOcr.js`, `utils/ocrProcessWorker.js`, and `utils/ocrProcessEntry.js`. Preserve worker recycling, memory checks, failure recovery, and shutdown behavior.
 - Preserve download timeouts, response-size limits, content checks, and URL restrictions. Reuse attachment-refresh helpers for expiring Discord image URLs while preserving staff-selected images and source references.
 - Keep `/randompvp` catalog data and attribution intact. Name resolution shares Pokémon species and parsing helpers with scouting; changes to those helpers can affect both features.
+- Dungeon recruitment persists active runs to JSON and optionally to `dungeon_runs` in the Revenant database. Preserve its lock, replay, deadline, and shutdown behavior; review the dungeon-recruitment skill before changing it.
+- Message-builder sessions are private and role-gated. Preserve attachment validation, confirm-before-publish behavior, stable component IDs, and Revenant branding as described by its skill.
 - Keep previews, diagnostics, and manual recovery separate from bot startup. Review dry-run output before applying live repairs or deliveries.
 
 ## Writing style, documentation, and comments
