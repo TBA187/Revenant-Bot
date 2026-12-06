@@ -6,7 +6,7 @@ Revenant is a Node.js Discord bot for Pokémon Revolution Online. Its features i
 
 - Node.js 22 or later (Node.js 24 is recommended).
 - A Discord application and bot token.
-- MySQL or MariaDB for scouting and dungeon storage. Configure the databases separately; `/randompvp` uses local data and does not require MySQL.
+- MySQL or MariaDB for PvP scouting. Dungeon recruitment stores active runs in a local JSON file; other non-scout features do not require a database.
 
 ## Setup
 
@@ -14,10 +14,10 @@ Revenant is a Node.js Discord bot for Pokémon Revolution Online. Its features i
 2. Copy `.env.example` to `.env` and set `TOKEN` and `CLIENT_ID`.
 3. Set `guildId`, role IDs, and channel IDs in `config.json`. `pvpScoutingChannelID` must be the single Silver scouting channel. Welcome destinations use the `welcome*ChannelID` fields; dungeon recruitment uses `dungeonChannelID` and `dungeonRoleID`. Leave IDs as strings.
 4. Enable the Server Members and Message Content gateway intents for the bot in the Discord Developer Portal. Scouting reads messages and maintains member-linked records.
-5. Configure `SCOUT_DB_HOST`, `SCOUT_DB_USER`, `SCOUT_DB_PASSWORD`, and `SCOUT_DB_NAME` for the shared CC-Bot scouting database. Configure standard `DB_HOST`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME` for Revenant storage. Keep `SCOUT_DB_NAME` different from `DB_NAME`. Apply `sql/create_pvp_scout_tables.sql` to the shared scouting database and `sql/create_dungeon_tables.sql` to the Revenant database.
+5. Configure `SCOUT_DB_HOST`, `SCOUT_DB_USER`, `SCOUT_DB_PASSWORD`, and `SCOUT_DB_NAME` for the shared CC-Bot scouting database. Apply `sql/create_pvp_scout_tables.sql` to that database. No Revenant-owned database is required.
 6. Start the bot with `npm start`.
 
-The bot registers guild slash commands when `guildId` is set. Scouting uses only the shared scouting database. Dungeon recruitment uses the Revenant database, with JSON recovery available until it is configured. Other commands do not require MySQL. Keep `.env` private and do not commit it.
+The bot registers guild slash commands when `guildId` is set. Scouting is the only feature that uses MySQL, through the shared scouting connection. Dungeon recruitment stores active runs in `data/dungeon_runs.json`. Other commands do not require MySQL. Keep `.env` private and do not commit it.
 
 ## Commands
 
@@ -37,7 +37,6 @@ Random PvP cards use Pokémon and item emojis uploaded to the Revenant applicati
 ## Configuration files
 
 - `config.json` contains the guild, role, welcome, dungeon, audit, and Silver scouting channel IDs, plus the blocked/ignored channel lists for message editing and logs.
-- `.env` contains bot credentials, `SCOUT_DB_*` for the shared scouting database, `DB_*` for Revenant storage, and the database `STORAGE_MODE`.
+- `.env` contains bot credentials, `SCOUT_DB_*` for the shared scouting database, and its `STORAGE_MODE`.
 - `sql/create_pvp_scout_tables.sql` defines the scouting tables used by the bot.
-- `sql/create_dungeon_tables.sql` defines the dungeon recruitment storage table.
 - `features/random-pvp/randomPvpSets.json` contains the Random PvP set catalog.

@@ -56,14 +56,9 @@ class BotApplication {
                 console.warn('[REVENANT LOG] config.json guildId is blank; slash-command registration is waiting for that ID.');
             }
 
-            const [revenantConnected, scoutingConnected] = await Promise.all([
-                this.db.initPromise,
-                this.scoutDb?.initPromise ?? false
-            ]);
-            if (this.db?.hasRequiredConfig && !revenantConnected) {
-                console.warn('[REVENANT LOG] Revenant database is not connected; database-backed features will use their available fallback.');
-            }
+            const scoutingConnected = await (this.scoutDb?.initPromise ?? false);
             if (!scoutingConnected) console.warn('[REVENANT LOG] Scouting database is not connected; configure SCOUT_DB_HOST, SCOUT_DB_USER and SCOUT_DB_NAME when ready.');
+
             await this.client.login(this.token);
         } catch (error) {
             console.error('[REVENANT LOG] Startup failed:', error.message);
@@ -92,7 +87,6 @@ class BotApplication {
                 this.scoutServers.stop(),
                 this.scoutAuditLogger.flush(),
                 this.client.destroy(),
-                this.db.end(),
                 this.scoutDb?.end?.()
             ];
             await Promise.allSettled(cleanup);

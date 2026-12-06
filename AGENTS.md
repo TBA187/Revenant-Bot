@@ -2,14 +2,14 @@
 
 ## Project overview
 
-Revenant is a Discord bot for Pokémon Revolution Online built with Node.js, CommonJS, discord.js v14, and MySQL/MariaDB through `mysql2/promise`. Its features include Silver PvP scouting, `/randompvp`, welcome messages, staff bot-message editing, and dungeon recruitment. `/randompvp` reads a local set catalog. Scouting ingests from one Silver channel; Gold and Cross Server lookup use the shared scouting database as read-only sources. The bot is intended to grow with additional guild features over time.
+Revenant is a Discord bot for Pokémon Revolution Online built with Node.js, CommonJS, and discord.js v14. PvP scouting uses MySQL/MariaDB through `mysql2/promise`. Its features include Silver PvP scouting, `/randompvp`, welcome messages, staff bot-message editing, and dungeon recruitment. `/randompvp` reads a local set catalog. Scouting ingests from one Silver channel; Gold and Cross Server lookup use the shared scouting database as read-only sources. The bot is intended to grow with additional guild features over time.
 
 ## Development commands
 
 Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved versions are in `package.json` and `package-lock.json`.
 
 - Install dependencies when needed with `npm ci`. Keep `package.json` and `package-lock.json` consistent when intentionally changing dependencies.
-- Run the bot with `npm start` or `node index.js`. Startup can register guild commands, connect to Discord and MySQL, and start scouting ingestion. Do not start a production instance for offline checks.
+- Run the bot with `npm start` or `node index.js`. Startup can register guild commands, connect to Discord and the shared scouting database, and start scouting ingestion. Do not start a production instance for offline checks.
 - Run targeted tests with `node --test path/to/test.js` and the full suite with `npm test` when relevant test files are present.
 - Syntax-check changed JavaScript with `node --check path/to/file.js`. Do not import `index.js` as a smoke test because it starts the bot.
 - There are no configured lint, build, or typecheck scripts. Do not assume the TypeScript dependency makes this a TypeScript project.
@@ -31,7 +31,7 @@ Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved v
 - Revenant ingests scouting messages from one configured Silver channel. Do not add a Gold intake channel or server-preference prompt. `/scout` defaults to Silver and keeps Gold, Silver, and Cross Server as search choices; Gold and Cross Server searches read shared database records without starting a Gold ingestor.
 - Keep each scouting row's original server identity, source message ID, reply links, dates, and review history. A Cross Server result must continue to show which server supplied each report.
 - Scout report submissions and staff review actions write to the configured Silver channel. Gold archive access is read-only in Revenant.
-- `SCOUT_DB_*` is shared with CC-Bot only for scouting. Standard `DB_*` belongs to Revenant for dungeon and future non-scout features. Keep the database names distinct and do not pass the scouting pool into non-scout commands.
+- `SCOUT_DB_*` is shared with CC-Bot only for scouting. Revenant has no separate database connection; do not pass the scouting pool into non-scout features. Dungeon recruitment stores active runs in local JSON.
 - `/randompvp` reads `features/random-pvp/randomPvpSets.json` and shared Pokémon parsing helpers. It must not depend on MySQL or other bot features to resolve the local catalog.
 - Keep welcome and message-builder permissions, channel references, private drafts, and Revenant asset usage aligned with `config.json`. Dungeon recruitment must retain its run locks, JSON recovery, deadline retry behavior, role mention controls, reminders, and shutdown cleanup.
 - Preserve meaningful differences in permissions, audiences, state changes, destinations, and retry behavior. Explain an intentional exclusion when a related flow is left unchanged.
@@ -67,10 +67,10 @@ Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved v
 
 ## Database and durable state
 
-- Reuse the appropriate database connection, feature stores, transactions, and existing retry/backoff behavior. Revenant features use `db/db-conn.js` with `DB_*`; scouting uses a separate pool from `db/createDatabaseConnection.js` with `SCOUT_DB_*`. Parameterize SQL values and release acquired connections.
-- Preserve `STORAGE_MODE` semantics where used. JSON caches and recovery files do not replace the MySQL database required by scouting.
-- Preserve stable record IDs, statuses, source links, pending operations, and replay order. A timeout may leave a write's outcome uncertain; retries must not duplicate records or external delivery.
-- Persist recovery work before relying on later synchronization. Clear pending work only after confirmed success and retain protection against stale database snapshots overwriting newer local state.
+- PvP scouting is the only feature that uses MySQL, through `db/createDatabaseConnection.js` and `SCOUT_DB_*`. No Revenant-owned database is configured; do not use the scouting pool for non-scout features.
+- `STORAGE_MODE` controls startup checks for the scouting connection. Scouting archives require MySQL; supported non-scout state is kept in feature-specific local files.
+- Preserve stable record IDs, statuses, source links, and delivery state in each feature's configured storage. Retries must not duplicate records or external delivery.
+- Persist durable local recovery state before relying on later work. Use feature-specific JSON formats and preserve pending operations until their intended actions complete.
 - Reuse `utils/jsonFile.js` for applicable JSON reads and writes. Preserve atomic replacement, write-failure handling, and corrupt-file preservation.
 - Treat ignored files under `data/` as potentially essential recovery data. Do not delete, reset, or regenerate them during routine cleanup. Avoid editing live state while the bot is running; use temporary paths for checks.
 - Change SQL schemas only when required. Never delete production data; keep `sql/` definitions and runtime schema setup compatible.
@@ -82,7 +82,7 @@ Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved v
 - Use the shared OCR queue and helper process in `utils/runtimeMemoryOcr.js`, `utils/ocrProcessWorker.js`, and `utils/ocrProcessEntry.js`. Preserve worker recycling, memory checks, failure recovery, and shutdown behavior.
 - Preserve download timeouts, response-size limits, content checks, and URL restrictions. Reuse attachment-refresh helpers for expiring Discord image URLs while preserving staff-selected images and source references.
 - Keep `/randompvp` catalog data and attribution intact. Name resolution shares Pokémon species and parsing helpers with scouting; changes to those helpers can affect both features.
-- Dungeon recruitment persists active runs to JSON and optionally to `dungeon_runs` in the Revenant database. Preserve its lock, replay, deadline, and shutdown behavior; review the dungeon-recruitment skill before changing it.
+- Dungeon recruitment stores active runs only in `data/dungeon_runs.json`. Preserve its lock, recovery, deadline, and shutdown behavior; review the dungeon-recruitment skill before changing it.
 - Message-builder sessions are private and role-gated. Preserve attachment validation, confirm-before-publish behavior, stable component IDs, and Revenant branding as described by its skill.
 - Keep previews, diagnostics, and manual recovery separate from bot startup. Review dry-run output before applying live repairs or deliveries.
 

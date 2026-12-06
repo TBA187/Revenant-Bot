@@ -21,11 +21,6 @@ const { parseRelativeDuration, addRelativeDuration } = require('../utils/duratio
 const DUNGEON_RUNS_DATA_DIR = path.join(__dirname, '../data');
 const DUNGEON_RUNS_FILE = path.join(DUNGEON_RUNS_DATA_DIR, 'dungeon_runs.json');
 const DUNGEON_RUNS_STORAGE_VERSION = 1;
-const JSON_SOURCES = {
-    MYSQL_FALLBACK: 'mysql_fallback',
-    JSON_ONLY: 'json_only'
-};
-const STORAGE_SYNC_INTERVAL_MS = 30 * 1000;
 const MAX_TIMEOUT_MS = 2147483647;
 const REMINDER_WINDOW_MS = 24 * 60 * 60 * 1000;
 const MAX_AUTOCOMPLETE_CHOICES = 25;
@@ -163,18 +158,13 @@ class DungeonRecruitment {
     constructor(config) {
         this.name = 'dungeon_recruitment';
         this.client = config.client;
-        this.db = config.db;
         this.onCooldown = config.onCooldown;
         this.activeRuns = new Map();
         this.runButtonQueues = new Map();
         this.pendingStorageWrite = Promise.resolve();
-        this.storageSyncInterval = null;
         this.stopped = false;
         this.storageFile = config.dungeonRunsFile || DUNGEON_RUNS_FILE;
         this.storageTempFile = `${this.storageFile}.tmp`;
-        this.mysqlOutage = false;
-        // Both database modes retain pending changes in JSON during an outage.
-        this.storageMode = this.parseStorageMode(process.env.STORAGE_MODE);
         this.dungeonChannelID = config.dungeonChannelID;
         this.dungeonRoleID = config.dungeonRoleID;
         this.adminRoleID = config.adminRoleID;
@@ -201,8 +191,6 @@ class DungeonRecruitment {
     async stop() {
         this.stopped = true;
         this.client?.off?.('clientReady', this.restoreOnReady);
-        if (this.storageSyncInterval) clearInterval(this.storageSyncInterval);
-        this.storageSyncInterval = null;
         for (const run of this.activeRuns.values()) {
             if (run.deadlineTimeout) clearTimeout(run.deadlineTimeout);
             run.deadlineTimeout = null;
@@ -307,54 +295,6 @@ class DungeonRecruitment {
         } while (this.activeRuns.has(runId));
 
         return runId;
-    }
-
-    parseStorageMode(value) {
-        const mode = String(value || 'auto').toLowerCase();
-        return ['auto', 'mysql', 'json'].includes(mode) ? mode : 'auto';
-    }
-
-    getJsonSource() {
-        return this.storageMode === 'json' ? JSON_SOURCES.JSON_ONLY : JSON_SOURCES.MYSQL_FALLBACK;
-    }
-
-    hasMysqlCredentials() {
-        return Boolean(this.db?.hasRequiredConfig);
-    }
-
-    canUseMysql() {
-        return this.storageMode !== 'json' && this.db && this.hasMysqlCredentials();
-    }
-
-    noteMysqlFailure(err) {
-        if (this.db?.isDatabaseUnavailableError && !this.db.isDatabaseUnavailableError(err)) {
-            console.error('[REVENANT LOG] Unexpected MySQL Dungeon storage error:', err);
-            return;
-        }
-        if (this.mysqlOutage) return;
-        this.mysqlOutage = true;
-        const errorCode = this.db?.getErrorCode?.(err) || err?.causeCode || err?.code || err?.message || err;
-        console.warn(
-            `[REVENANT LOG] MySQL Dungeon storage unavailable (${errorCode}). ` +
-            'Using JSON; pending runs will synchronize automatically.'
-        );
-    }
-
-    noteMysqlRestored() {
-        if (!this.mysqlOutage) return;
-        this.mysqlOutage = false;
-        console.log('[REVENANT LOG] MySQL Dungeon storage restored; pending JSON runs are synchronizing.');
-    }
-
-    async mysqlQuery(sql, params = []) {
-        try {
-            const result = await this.db.query(sql, params);
-            this.noteMysqlRestored();
-            return result;
-        } catch (err) {
-            this.noteMysqlFailure(err);
-            throw err;
-        }
     }
 
     getRunStatus(run) {
@@ -479,68 +419,22 @@ class DungeonRecruitment {
         };
     }
 
-    parseJsonValue(value, fallback) {
-        if (value == null) return fallback;
-        if (typeof value !== 'string') return value;
-
-        try {
-            return JSON.parse(value);
-        } catch {
-            return fallback;
-        }
-    }
-
-    dbRowToStoredRun(row) {
-        return {
-            id: row.run_id,
-            guildId: row.guild_id,
-            channelId: row.channel_id,
-            messageId: row.message_id,
-            messageUrl: row.message_url,
-            partyLeaderId: row.party_leader_id,
-            partyLeaderName: row.party_leader_name,
-            dungeonKey: row.dungeon_key,
-            startTime: Number(row.start_time_ms),
-            registrationEndTime: row.registration_end_time_ms == null ? null : Number(row.registration_end_time_ms),
-            description: row.description,
-            notificationMode: row.notification_mode,
-            multipleAssignments: row.multiple_assignments === 1 || row.multiple_assignments === true,
-            assignments: this.parseJsonValue(row.assignments, {}),
-            memberNames: this.parseJsonValue(row.member_names, {}),
-            joinOrder: this.parseJsonValue(row.join_order, []),
-            status: row.status ?? 'open',
-            closeReason: row.close_reason,
-            closedAt: row.closed_at_ms == null ? null : Number(row.closed_at_ms),
-            closed: row.status !== 'open',
-            createdAt: Number(row.created_at_ms),
-            reminderCounter: Number(row.reminder_counter ?? 0),
-            remindersEnabled: row.reminders_enabled !== 0,
-            remindersStopAt: row.reminders_stop_at_ms == null ? null : Number(row.reminders_stop_at_ms)
-        };
-    }
-
     ensureJsonStore() {
         fs.mkdirSync(path.dirname(this.storageFile), { recursive: true });
         if (!fs.existsSync(this.storageFile)) {
-            this.writeJsonStore([], this.getJsonSource(), false);
+            this.writeJsonStore([]);
         }
     }
 
     readJsonStore() {
         this.ensureJsonStore();
-
-        const stored = readJsonObject(this.storageFile, value => Array.isArray(value.runs));
-        const runs = stored?.runs || [];
-        const source = stored?.source ?? this.getJsonSource();
-        const pendingSync = stored?.pendingSync === true || (source === JSON_SOURCES.MYSQL_FALLBACK && runs.length > 0);
-        return { version: DUNGEON_RUNS_STORAGE_VERSION, source, pendingSync, runs };
+        return readJsonObject(this.storageFile, value => value.version === DUNGEON_RUNS_STORAGE_VERSION &&
+            Array.isArray(value.runs));
     }
 
-    writeJsonStore(runs, source, pendingSync) {
+    writeJsonStore(runs) {
         return writeJsonIfChanged(this.storageFile, this.storageTempFile, {
             version: DUNGEON_RUNS_STORAGE_VERSION,
-            source,
-            pendingSync,
             runs
         });
     }
@@ -551,155 +445,32 @@ class DungeonRecruitment {
             .map(run => this.serializeRun(run));
     }
 
-    mergeFallbackRuns(extraRun = null) {
-        const store = this.readJsonStore();
-        const byId = new Map();
-
-        if (store.source === JSON_SOURCES.MYSQL_FALLBACK) {
-            for (const storedRun of store.runs) {
-                if (storedRun?.id) byId.set(String(storedRun.id), storedRun);
-            }
-        }
-
-        const activeIds = new Set();
-        for (const storedRun of this.getOpenStoredRuns()) {
-            activeIds.add(storedRun.id);
-            byId.set(storedRun.id, storedRun);
-        }
-
-        if (extraRun) {
-            const storedExtra = this.serializeRun(extraRun);
-            byId.set(storedExtra.id, storedExtra);
-        }
-
-        for (const [runId, storedRun] of byId.entries()) {
-            if ((storedRun.status ?? 'open') === 'open' && !activeIds.has(runId) && (!extraRun || extraRun.id !== runId)) {
-                byId.delete(runId);
-            }
-        }
-
-        return [...byId.values()];
-    }
-
     loadPersistedRuns() {
         const store = this.readJsonStore();
-        if (store.source !== this.getJsonSource()) return;
+        this.activeRuns.clear();
 
         let skipped = 0;
         for (const rawRun of store.runs) {
             const status = rawRun?.status ?? (rawRun?.closed ? 'closed_missing_message' : 'open');
-            if (rawRun?.id && status !== 'open') {
-                // A pending close takes precedence over an older open row from MySQL.
-                this.activeRuns.delete(String(rawRun.id));
-                continue;
-            }
+            if (status !== 'open') continue;
+
             const run = this.deserializeRun(rawRun);
             if (!run) {
-                if ((rawRun?.status ?? 'open') === 'open') skipped += 1;
+                skipped += 1;
                 continue;
             }
-
             this.activeRuns.set(run.id, run);
         }
 
         if (skipped > 0) {
-            console.warn(`[REVENANT LOG] Skipped ${skipped} invalid persisted Dungeon run(s).`);
-            this.saveRuns();
+            console.warn('[REVENANT LOG] Skipped ' + skipped + ' invalid persisted Dungeon run(s).');
         }
+        if (skipped > 0) this.saveRuns();
     }
 
-    async loadMysqlRuns() {
-        if (!this.canUseMysql()) return false;
-
-        try {
-            const [rows] = await this.mysqlQuery(`
-                SELECT *
-                FROM dungeon_runs
-                WHERE status = 'open'
-            `);
-
-            for (const row of rows) {
-                const run = this.deserializeRun(this.dbRowToStoredRun(row));
-                if (run && !this.activeRuns.has(run.id)) {
-                    this.activeRuns.set(run.id, run);
-                }
-            }
-
-            return true;
-        } catch (err) {
-            this.noteMysqlFailure(err);
-            return false;
-        }
+    saveRuns() {
+        return this.queueStorageWrite(() => this.saveRunsNow());
     }
-
-    async upsertMysqlRun(storedRun, storageOrigin = 'mysql') {
-        await this.mysqlQuery(`
-            INSERT INTO dungeon_runs (
-                run_id, guild_id, channel_id, message_id, message_url,
-                party_leader_id, party_leader_name,
-                dungeon_key, start_time_ms, registration_end_time_ms, description,
-                notification_mode, multiple_assignments,
-                assignments, member_names, join_order,
-                status, close_reason, closed_at_ms,
-                created_at_ms, reminder_counter, reminders_enabled, reminders_stop_at_ms,
-                storage_origin
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE
-                guild_id = VALUES(guild_id),
-                channel_id = VALUES(channel_id),
-                message_id = VALUES(message_id),
-                message_url = VALUES(message_url),
-                party_leader_id = VALUES(party_leader_id),
-                party_leader_name = VALUES(party_leader_name),
-                dungeon_key = VALUES(dungeon_key),
-                start_time_ms = VALUES(start_time_ms),
-                registration_end_time_ms = VALUES(registration_end_time_ms),
-                description = VALUES(description),
-                notification_mode = VALUES(notification_mode),
-                multiple_assignments = VALUES(multiple_assignments),
-                assignments = VALUES(assignments),
-                member_names = VALUES(member_names),
-                join_order = VALUES(join_order),
-                status = IF(dungeon_runs.status <> 'open' AND VALUES(status) = 'open', dungeon_runs.status, VALUES(status)),
-                close_reason = IF(dungeon_runs.status <> 'open' AND VALUES(status) = 'open', dungeon_runs.close_reason, VALUES(close_reason)),
-                closed_at_ms = IF(dungeon_runs.status <> 'open' AND VALUES(status) = 'open', dungeon_runs.closed_at_ms, VALUES(closed_at_ms)),
-                created_at_ms = VALUES(created_at_ms),
-                reminder_counter = VALUES(reminder_counter),
-                reminders_enabled = VALUES(reminders_enabled),
-                reminders_stop_at_ms = VALUES(reminders_stop_at_ms),
-                storage_origin = VALUES(storage_origin)
-        `, [
-            storedRun.id,
-            storedRun.guildId,
-            storedRun.channelId,
-            storedRun.messageId,
-            storedRun.messageUrl ?? null,
-            storedRun.partyLeaderId,
-            storedRun.partyLeaderName ?? null,
-            storedRun.dungeonKey,
-            storedRun.startTime,
-            storedRun.registrationEndTime ?? null,
-            storedRun.description ?? null,
-            storedRun.notificationMode ?? null,
-            storedRun.multipleAssignments ? 1 : 0,
-            JSON.stringify(storedRun.assignments ?? {}),
-            JSON.stringify(storedRun.memberNames ?? {}),
-            JSON.stringify(storedRun.joinOrder ?? []),
-            storedRun.status ?? 'open',
-            storedRun.closeReason ?? null,
-            storedRun.closedAt ?? null,
-            storedRun.createdAt,
-            storedRun.reminderCounter ?? 0,
-            storedRun.remindersEnabled === false ? 0 : 1,
-            storedRun.remindersStopAt ?? null,
-            storageOrigin
-        ]);
-    }
-
-    saveRuns(extraRun = null) {
-        return this.queueStorageWrite(() => this.saveRunsNow(extraRun));
-    }
-
     queueStorageWrite(work) {
         this.pendingStorageWrite = this.pendingStorageWrite
             .catch(() => { })
@@ -708,77 +479,14 @@ class DungeonRecruitment {
         return this.pendingStorageWrite;
     }
 
-    async saveRunsNow(extraRun = null) {
-        if (this.storageMode === 'json') {
-            this.writeJsonStore(this.getOpenStoredRuns(), JSON_SOURCES.JSON_ONLY, false);
-            return;
-        }
-
-        const storedRuns = this.mergeFallbackRuns(extraRun);
-        const currentRunIds = new Set(this.activeRuns.keys());
-        if (extraRun) currentRunIds.add(extraRun.id);
-
-        // Keep the snapshot recoverable before any database request can time out.
-        this.writeJsonStore(storedRuns, JSON_SOURCES.MYSQL_FALLBACK, true);
-
-        if (!this.canUseMysql()) {
-            return;
-        }
-
-        try {
-            for (const storedRun of storedRuns) {
-                await this.upsertMysqlRun(storedRun, currentRunIds.has(storedRun.id) ? 'mysql' : 'json_fallback');
-            }
-        } catch (err) {
-            this.noteMysqlFailure(err);
-            return;
-        }
-
-        try {
-            this.writeJsonStore([], JSON_SOURCES.MYSQL_FALLBACK, false);
-        } catch (err) {
-            // The change is already durable; leave the pending snapshot for a safe replay.
-            console.error('[REVENANT LOG] Failed to clear synchronized Dungeon recovery data:', err);
-        }
-    }
-
-    async syncFallbackRuns() {
-        if (!this.canUseMysql()) return false;
-
-        const store = this.readJsonStore();
-        if (store.source !== JSON_SOURCES.MYSQL_FALLBACK || !store.pendingSync || store.runs.length === 0) return false;
-
-        for (const storedRun of store.runs) {
-            await this.upsertMysqlRun(storedRun, 'json_fallback');
-        }
-
-        this.writeJsonStore([], JSON_SOURCES.MYSQL_FALLBACK, false);
-        console.log(`[REVENANT LOG] Synced ${store.runs.length} fallback Dungeon run(s) to MySQL.`);
-        return true;
-    }
-
-    startStorageSyncLoop() {
-        if (this.stopped || this.storageMode === 'json' || this.storageSyncInterval) return;
-
-        this.storageSyncInterval = setInterval(() => {
-            // Use the write queue so an older sync cannot clear a newer fallback.
-            this.queueStorageWrite(() => this.syncFallbackRuns());
-        }, STORAGE_SYNC_INTERVAL_MS);
-
-        this.storageSyncInterval.unref?.();
+    async saveRunsNow() {
+        return this.writeJsonStore(this.getOpenStoredRuns());
     }
 
     async restorePersistedRuns() {
         if (this.stopped) return;
-        if (this.storageMode !== 'json') {
-            await this.loadMysqlRuns();
-            if (this.stopped) return;
-            this.loadPersistedRuns();
-            await this.queueStorageWrite(() => this.syncFallbackRuns()).catch(() => { });
-        }
-
+        await this.pendingStorageWrite.catch(() => {});
         if (this.stopped) return;
-        this.startStorageSyncLoop();
         if (this.activeRuns.size === 0) return;
 
         let changed = false;
@@ -788,7 +496,7 @@ class DungeonRecruitment {
             if (!message) {
                 this.markRunClosed(run, 'missing_message');
                 this.activeRuns.delete(run.id);
-                this.saveRuns(run);
+                this.saveRuns();
                 changed = true;
                 continue;
             }
@@ -1560,7 +1268,7 @@ class DungeonRecruitment {
         };
         this.markRunClosed(run, reason);
         try {
-            await this.saveRuns(run);
+            await this.saveRuns();
         } catch (error) {
             Object.assign(run, previousState);
             throw error;
@@ -1582,7 +1290,7 @@ class DungeonRecruitment {
         if (!channel?.isTextBased?.()) {
             this.markRunClosed(run, 'missing_message');
             this.activeRuns.delete(runId);
-            this.saveRuns(run);
+            this.saveRuns();
             return;
         }
 
@@ -1633,7 +1341,7 @@ class DungeonRecruitment {
             }
         } finally {
             this.activeRuns.delete(runId);
-            this.saveRuns(run);
+            this.saveRuns();
         }
     }
 

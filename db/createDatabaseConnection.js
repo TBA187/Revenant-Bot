@@ -6,8 +6,8 @@ function createDatabaseConnection(options = {}) {
     const { DatabaseHealthTracker } = require('./DatabaseHealthTracker.js');
 
     const env = options.env || process.env;
-    const envPrefix = String(options.envPrefix || 'DB');
-    const logPrefix = String(options.logPrefix || 'DB LOG');
+    const envPrefix = String(options.envPrefix || 'SCOUT_DB');
+    const logPrefix = String(options.logPrefix || 'SCOUT DB LOG');
     const getSetting = name => env[`${envPrefix}_${name}`];
     const STORAGE_MODE = String(env.STORAGE_MODE || 'auto').toLowerCase();
     const databaseConfig = {

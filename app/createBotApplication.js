@@ -14,19 +14,11 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
     const clientId = processObject.env.CLIENT_ID;
     if (!token || !clientId) throw new Error('TOKEN and CLIENT_ID must be configured in .env.');
 
-    const db = dependencies.revenantDb ?? require('../db/db-conn.js');
     const createDatabaseConnection = dependencies.createDatabaseConnection ?? require('../db/createDatabaseConnection.js');
     const scoutDb = createDatabaseConnection({
         env: processObject.env,
         envPrefix: 'SCOUT_DB',
-        logPrefix: 'SCOUT DB LOG',
-        validateConfig: ({ database }, env) => {
-            const revenantDatabase = env.DB_NAME;
-            if (database && revenantDatabase && database.trim().toLowerCase() === revenantDatabase.trim().toLowerCase()) {
-                return 'SCOUT_DB_NAME must differ from DB_NAME to keep the shared scouting database separate from Revenant storage.';
-            }
-            return null;
-        }
+        logPrefix: 'SCOUT DB LOG'
     });
     const lifecycle = { stopping: false, controller: new AbortController() };
     Object.defineProperty(lifecycle, 'signal', { get: () => lifecycle.controller.signal });
@@ -52,7 +44,6 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
     const commandConfig = {
         ...config,
         client,
-        db,
         shutdownSignal: lifecycle.signal,
         scoutServers,
         scoutArchiveRegistry: scoutServers,
@@ -64,7 +55,7 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         commandMap
     };
 
-    return new BotApplication({ appConfig: config, runtimeLogging, processObject, rootPath, db, scoutDb, lifecycle,
+    return new BotApplication({ appConfig: config, runtimeLogging, processObject, rootPath, scoutDb, lifecycle,
         token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger });
 }
 

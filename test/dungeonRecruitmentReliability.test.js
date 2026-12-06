@@ -18,7 +18,7 @@ function gate() {
 function fixture() {
     const command = Object.assign(Object.create(DungeonRecruitment.prototype), {
         activeRuns: new Map(), runButtonQueues: new Map(), pendingStorageWrite: Promise.resolve(),
-        stopped: false, client: new EventEmitter(), storageMode: 'json', restoreOnReady() {}
+        stopped: false, client: new EventEmitter(), restoreOnReady() {}
     });
     const run = { id: 'run', guildId: 'guild', channelId: 'channel', messageId: 'message',
         dungeonName: 'Forlorn', location: 'Forlorn Court', closed: false,
@@ -79,25 +79,19 @@ test('failed dungeon persistence rolls back a role change before notifying membe
     assert.equal(command.runButtonQueues.size, 0);
 });
 
-test('stopping dungeon recruitment clears deadlines and prevents late restoration from starting timers', async () => {
+test('stopping dungeon recruitment cancels deadlines and prevents a late restore from rescheduling them', async () => {
     const { command, run } = fixture();
-    const loaded = gate(), entered = gate();
-    command.storageMode = 'auto';
-    command.loadMysqlRuns = async () => { entered.resolve(); await loaded.promise; };
-    command.loadPersistedRuns = () => assert.fail('Restoration continued after shutdown');
+    const restored = gate(), entered = gate();
+    command.fetchRunMessage = async () => { entered.resolve(); await restored.promise; return null; };
     run.registrationEndTime = new Date(Date.now() + 60_000);
     command.scheduleDeadline(run);
-    command.startStorageSyncLoop();
     command.restorePromise = command.restorePersistedRuns();
     await entered.promise;
     const stopped = command.stop();
-    assert.equal(command.storageSyncInterval, null);
     assert.equal(run.deadlineTimeout, null);
-    loaded.resolve();
+    restored.resolve();
     await stopped;
     command.scheduleDeadline(run);
-    command.startStorageSyncLoop();
-    assert.equal(command.storageSyncInterval, null);
     assert.equal(run.deadlineTimeout, null);
 });
 
@@ -113,87 +107,26 @@ test('corrupt dungeon recovery is preserved and cannot become an empty snapshot'
     assert.equal(fs.readFileSync(path.join(dir, backup), 'utf8'), '{unsent run');
 });
 
-test('dungeon storage keeps the current snapshot before waiting on MySQL', async t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-dungeon-pending-'));
+test('dungeon saves all open runs to the local JSON snapshot', async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'revenant-dungeon-snapshot-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const { command, run } = fixture();
-    Object.assign(command, { storageFile: path.join(dir, 'runs.json'), storageTempFile: path.join(dir, 'runs.tmp'), storageMode: 'auto' });
-    command.canUseMysql = () => true;
-    const entered = gate(), query = gate();
-    command.upsertMysqlRun = async () => { entered.resolve(); await query.promise; };
-    const saved = command.saveRunsNow();
-    await entered.promise;
-    const recovery = JSON.parse(fs.readFileSync(command.storageFile, 'utf8'));
-    assert.equal(recovery.pendingSync, true);
-    assert.equal(recovery.runs[0].id, run.id);
-    query.resolve();
-    await saved;
-    assert.equal(JSON.parse(fs.readFileSync(command.storageFile, 'utf8')).pendingSync, false);
-});
-
-test('dungeon saves each current and pending closed run once', async t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-dungeon-once-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const { command, run } = fixture();
-    Object.assign(command, { storageFile: path.join(dir, 'runs.json'), storageTempFile: path.join(dir, 'runs.tmp'), storageMode: 'auto' });
-    command.canUseMysql = () => true;
-    const closed = { ...command.serializeRun(run), id: 'older', status: 'closed_deadline', closed: true };
-    command.writeJsonStore([closed], 'mysql_fallback', true);
-    const writes = [];
-    command.upsertMysqlRun = async (storedRun, origin) => { writes.push([storedRun.id, storedRun.status, origin]); };
-    await command.saveRunsNow();
-    assert.deepEqual(writes, [['older', 'closed_deadline', 'json_fallback'], ['run', 'open', 'mysql']]);
-    assert.deepEqual(command.readJsonStore().runs, []);
-});
-
-test('a failed dungeon database batch keeps the entire snapshot for replay', async t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-dungeon-partial-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const { command, run } = fixture();
-    Object.assign(command, { storageFile: path.join(dir, 'runs.json'), storageTempFile: path.join(dir, 'runs.tmp'), storageMode: 'auto' });
+    Object.assign(command, { storageFile: path.join(dir, 'runs.json'), storageTempFile: path.join(dir, 'runs.tmp') });
     command.activeRuns.set('second', { ...run, id: 'second' });
-    command.canUseMysql = () => true;
-    const failures = [];
-    command.noteMysqlFailure = error => { failures.push(error.message); };
-    command.upsertMysqlRun = async storedRun => {
-        if (storedRun.id === 'second') throw new Error('connection lost');
-    };
     await command.saveRunsNow();
-    const recovery = command.readJsonStore();
-    assert.equal(recovery.pendingSync, true);
-    assert.deepEqual(recovery.runs.map(value => value.id), ['run', 'second']);
-    assert.deepEqual(failures, ['connection lost']);
-});
-
-test('failure to clear a synced dungeon snapshot does not reject the saved change', async t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-dungeon-cleanup-'));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    t.mock.method(console, 'error', () => {});
-    const { command } = fixture();
-    Object.assign(command, { storageFile: path.join(dir, 'runs.json'), storageTempFile: path.join(dir, 'runs.tmp'), storageMode: 'auto' });
-    command.canUseMysql = () => true;
-    command.upsertMysqlRun = async () => {};
-    const write = command.writeJsonStore.bind(command);
-    command.writeJsonStore = (runs, source, pending) => {
-        if (!pending) throw new Error('disk full');
-        return write(runs, source, pending);
-    };
-    fs.writeFileSync(command.storageFile, JSON.stringify({ runs: [], source: 'mysql_fallback', pendingSync: false }));
-    await assert.doesNotReject(command.saveRunsNow());
-    assert.equal(command.readJsonStore().pendingSync, true);
-    assert.equal(command.readJsonStore().runs[0].id, 'run');
+    const snapshot = JSON.parse(fs.readFileSync(command.storageFile, 'utf8'));
+    assert.equal(snapshot.version, 1);
+    assert.deepEqual(snapshot.runs.map(value => value.id), ['run', 'second']);
 });
 
 for (const status of ['closed_full', 'closed_deadline', 'closed_missing_message']) {
-    test(`pending ${status} recovery overrides an older open dungeon loaded from MySQL`, () => {
+    test('dungeon recovery does not restore a ' + status + ' run', () => {
         const { command, run } = fixture();
-        command.storageMode = 'auto';
-        command.readJsonStore = () => ({ source: 'mysql_fallback', runs: [{ id: run.id, status, closed: true }] });
+        command.readJsonStore = () => ({ version: 1, runs: [{ id: run.id, status, closed: true }] });
         command.loadPersistedRuns();
         assert.equal(command.activeRuns.has(run.id), false);
     });
 }
-
 test('dungeon write failures reach callers and do not poison later queued writes', async t => {
     const { command } = fixture();
     const failures = [];

@@ -42,7 +42,7 @@ test('application shutdown stops each loaded command once', async t => {
         commandMap: new Map([['first command', command], ['second command name', command]]),
         processHandlers: new Map(), processObject, runtimeLogging: { stop() {} },
         scoutServers: { async stop() {} }, scoutAuditLogger: { async flush() {} },
-        client: { destroy() {} }, db: { end() {} }
+        client: { destroy() {} }
     });
     await app.shutdown('test');
     assert.equal(stops, 1);

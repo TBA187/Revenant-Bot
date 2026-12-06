@@ -1,4 +1,3 @@
-// Cover database shutdown and refusing work after the pool has closed.
 'use strict';
 
 const test = require('node:test');
@@ -9,17 +8,12 @@ const vm = require('node:vm');
 const { DatabaseHealthTracker } = require('../db/DatabaseHealthTracker.js');
 const abortHelpers = require('../utils/abortable.js');
 
-function databaseFixture({ wrapperEnv = { STORAGE_MODE: 'json' } } = {}) {
+function databaseFixture() {
     const pools = [];
-    const factoryModule = { exports: {} };
-    const consoleObject = { log() {}, warn() {}, error() {} };
-    const factoryContext = {
-        module: factoryModule,
-        process: { env: wrapperEnv },
-        console: consoleObject,
-        setTimeout,
-        clearTimeout,
-        AbortController,
+    const moduleObject = { exports: {} };
+    const context = {
+        module: moduleObject, process: { env: {} }, console: { log() {}, warn() {}, error() {} },
+        setTimeout, clearTimeout, AbortController,
         require(name) {
             if (name === 'mysql2/promise') return { createPool(config) {
                 const pool = {
@@ -33,106 +27,66 @@ function databaseFixture({ wrapperEnv = { STORAGE_MODE: 'json' } } = {}) {
             } };
             if (name === './DatabaseHealthTracker.js') return { DatabaseHealthTracker };
             if (name === '../utils/abortable.js') return abortHelpers;
-            throw new Error(`Unexpected factory import: ${name}`);
+            throw new Error('Unexpected connection import: ' + name);
         }
     };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../db/createDatabaseConnection.js'), 'utf8'), factoryContext);
-
-    const wrapperModule = { exports: {} };
-    const wrapperContext = {
-        module: wrapperModule,
-        process: { env: wrapperEnv },
-        require(name) {
-            if (name === 'dotenv') return { config() {} };
-            if (name === './createDatabaseConnection.js') return factoryModule.exports;
-            throw new Error(`Unexpected wrapper import: ${name}`);
-        }
-    };
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../db/db-conn.js'), 'utf8'), wrapperContext);
-    return { db: wrapperModule.exports, pools, createDatabaseConnection: factoryModule.exports };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../db/createDatabaseConnection.js'), 'utf8'), context);
+    return { createDatabaseConnection: moduleObject.exports, pools };
 }
 
-test('database creates the standard Revenant pool with no lease pool', async () => {
-    const { db, pools } = databaseFixture();
-    assert.equal(pools.length, 1);
-    assert.equal(db.createLeasePool, undefined);
-    await db.end();
-});
+const scoutEnv = {
+    STORAGE_MODE: 'auto', SCOUT_DB_HOST: 'shared-host', SCOUT_DB_USER: 'shared-user',
+    SCOUT_DB_PASSWORD: 'shared-password', SCOUT_DB_NAME: 'cc_scouting', SCOUT_DB_PORT: '3307'
+};
 
-test('standard DB_* config belongs to Revenant and ignores SCOUT_DB_*', async () => {
-    const env = {
-        STORAGE_MODE: 'json',
-        DB_HOST: 'revenant-host', DB_USER: 'revenant-user', DB_NAME: 'revenant',
-        SCOUT_DB_HOST: 'shared-host', SCOUT_DB_USER: 'shared-user', SCOUT_DB_NAME: 'cc_scouting'
-    };
-    const { db, pools } = databaseFixture({ wrapperEnv: env });
-    assert.equal(db.hasRequiredConfig, true);
-    assert.equal(pools[0].config.host, 'revenant-host');
-    assert.equal(pools[0].config.database, 'revenant');
-    await db.end();
-});
-test('the scouting pool reads only SCOUT_DB_* and remains separate from DB_*', async () => {
+test('the default pool reads only SCOUT_DB_*', async () => {
     const { createDatabaseConnection, pools } = databaseFixture();
-    const env = {
-        STORAGE_MODE: 'auto',
-        DB_HOST: 'revenant-host', DB_USER: 'revenant-user', DB_NAME: 'revenant',
-        SCOUT_DB_HOST: 'shared-host', SCOUT_DB_USER: 'shared-user',
-        SCOUT_DB_PASSWORD: 'shared-password', SCOUT_DB_NAME: 'cc_scouting', SCOUT_DB_PORT: '3307'
-    };
-    const scoutingDb = createDatabaseConnection({
-        env, envPrefix: 'SCOUT_DB', logPrefix: 'SCOUT DB LOG',
-        validateConfig: ({ database }, values) => database.toLowerCase() === values.DB_NAME.toLowerCase()
-            ? 'Scouting and Revenant databases must be distinct.' : null
-    });
+    const scoutingDb = createDatabaseConnection({ env: {
+        ...scoutEnv, DB_HOST: 'unused-host', DB_USER: 'unused-user', DB_NAME: 'unused-database'
+    } });
     assert.equal(scoutingDb.hasRequiredConfig, true);
-    const config = pools.at(-1).config;
-    assert.equal(config.host, 'shared-host');
-    assert.equal(config.user, 'shared-user');
-    assert.equal(config.password, 'shared-password');
-    assert.equal(config.database, 'cc_scouting');
-    assert.equal(config.port, '3307');
+    assert.equal(pools.length, 1);
+    assert.deepEqual({
+        host: pools[0].config.host, user: pools[0].config.user,
+        password: pools[0].config.password, database: pools[0].config.database,
+        port: pools[0].config.port
+    }, {
+        host: 'shared-host', user: 'shared-user', password: 'shared-password',
+        database: 'cc_scouting', port: '3307'
+    });
     assert.equal(await scoutingDb.initPromise, true);
     await scoutingDb.end();
 });
 
-test('DB_* credentials alone never enable shared scouting database access', async () => {
+test('DB_* credentials alone never enable a database pool', async () => {
     const { createDatabaseConnection, pools } = databaseFixture();
-    const scoutingDb = createDatabaseConnection({
-        env: { STORAGE_MODE: 'auto', DB_HOST: 'revenant-host', DB_USER: 'revenant-user', DB_NAME: 'revenant' },
-        envPrefix: 'SCOUT_DB', logPrefix: 'SCOUT DB LOG'
-    });
+    const scoutingDb = createDatabaseConnection({ env: {
+        STORAGE_MODE: 'auto', DB_HOST: 'revenant-host', DB_USER: 'revenant-user', DB_NAME: 'revenant'
+    } });
     assert.equal(scoutingDb.hasRequiredConfig, false);
-    assert.equal(pools.at(-1).config.database, undefined);
+    assert.equal(pools[0].config.database, undefined);
     assert.equal(await scoutingDb.initPromise, false);
-    assert.equal(pools.at(-1).calls, 0);
+    assert.equal(pools[0].calls, 0);
     await scoutingDb.end();
 });
 
-test('scouting configuration using the Revenant database name stays disconnected', async () => {
+test('scouting does not compare its name with unused DB_NAME', async () => {
     const { createDatabaseConnection, pools } = databaseFixture();
-    const env = {
-        STORAGE_MODE: 'auto', DB_NAME: 'REVENANT',
-        SCOUT_DB_HOST: 'db-host', SCOUT_DB_USER: 'scout-user', SCOUT_DB_NAME: 'revenant'
-    };
-    const scoutingDb = createDatabaseConnection({
-        env, envPrefix: 'SCOUT_DB', logPrefix: 'SCOUT DB LOG',
-        validateConfig: ({ database }, values) => database.trim().toLowerCase() === values.DB_NAME.trim().toLowerCase()
-            ? 'SCOUT_DB_NAME must differ from DB_NAME.' : null
-    });
-    assert.equal(scoutingDb.hasRequiredConfig, false);
-    assert.equal(pools.at(-1).config.database, undefined);
-    assert.equal(await scoutingDb.initPromise, false);
-    assert.equal(pools.at(-1).calls, 0);
+    const scoutingDb = createDatabaseConnection({ env: { ...scoutEnv, DB_NAME: 'cc_scouting' } });
+    assert.equal(scoutingDb.hasRequiredConfig, true);
+    assert.equal(pools[0].config.database, 'cc_scouting');
     await scoutingDb.end();
 });
 
-test('closing the database is idempotent and refuses further queries and borrows cleanly', async () => {
-    const { db } = databaseFixture();
-    await db.initPromise;
-    await db.end();
-    await db.end();
-    assert.equal(db.endCalls, 1);
-    await assert.rejects(db.query('late query'), { code: 'BOT_SHUTTING_DOWN' });
-    await assert.rejects(db.getConnection(), { code: 'BOT_SHUTTING_DOWN' });
-    assert.equal(db.calls, 0);
+test('closing the scouting pool is idempotent and refuses later queries and borrows', async () => {
+    const { createDatabaseConnection } = databaseFixture();
+    const scoutingDb = createDatabaseConnection({ env: scoutEnv });
+    await scoutingDb.initPromise;
+    const callsBeforeClose = scoutingDb.calls;
+    await scoutingDb.end();
+    await scoutingDb.end();
+    assert.equal(scoutingDb.endCalls, 1);
+    await assert.rejects(scoutingDb.query('late query'), { code: 'BOT_SHUTTING_DOWN' });
+    await assert.rejects(scoutingDb.getConnection(), { code: 'BOT_SHUTTING_DOWN' });
+    assert.equal(scoutingDb.calls, callsBeforeClose);
 });
