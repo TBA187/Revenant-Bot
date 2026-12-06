@@ -66,7 +66,7 @@ test('/scout-stats keeps the top 5 on the frontpage and lists 20 contributors pe
     assert.ok(topContributors.value.includes(`${SERVERS.silver.markup} \x600\x60`));
     assert.doesNotMatch(frontEmbed.description, /continued/iu);
     assert.equal(frontpage.components[0].toJSON().components[0].label, 'Contributors');
-    assert.equal(frontpage.components[0].toJSON().components[0].emoji.id, '1186287184106496112');
+    assert.equal(frontpage.components[0].toJSON().components[0].emoji.id, '1578916661573062768');
 
     const contributorPage1 = command.render(stats, 1, 'owner', 'test-token');
     const page1Embed = contributorPage1.embeds[0].toJSON();

@@ -313,7 +313,7 @@ class ScoutStats {
                 { name: '\u2002', value: '\u2002', inline: false },
                 { name: '🔥\u2002Top 5 Most-Reported Opponents', value: topOpponents.join('\n') || 'No opponent reports yet.', inline: false },
                 { name: '\u2002', value: '\u2002', inline: false },
-                { name: '<:man_of_culture:1186287184106496112>\u2002Top 5 Contributors', value: topContributors.join('\n') || 'No contributors have been recorded yet.', inline: false }
+                { name: '<:man_of_culture:1578916661573062768>\u2002Top 5 Contributors', value: topContributors.join('\n') || 'No contributors have been recorded yet.', inline: false }
             );
         } else {
             const start = (currentPage - 1) * CONTRIBUTOR_PAGE_SIZE;
@@ -323,7 +323,7 @@ class ScoutStats {
             const contributorLines = (group, groupStart) => group
                 .map((contributor, index) => this.contributorLine(contributor, groupStart + index + 1))
                 .join('\n');
-            embed.setDescription(`### <:man_of_culture:1186287184106496112>\u2002Contributors ${start + 1}–${start + firstGroup.length} of ${stats.contributors.length}\n`
+            embed.setDescription(`### <:man_of_culture:1578916661573062768>\u2002Contributors ${start + 1}–${start + firstGroup.length} of ${stats.contributors.length}\n`
                 + (contributorLines(firstGroup, start) || 'No contributors have been recorded yet.'));
             if (secondGroup.length) {
                 embeds.push(new EmbedBuilder().setColor(0x452366)
@@ -338,7 +338,7 @@ class ScoutStats {
         if (currentPage === 0) {
             components.push(new ActionRowBuilder().addComponents(
                 new ButtonBuilder().setCustomId(`${BUTTON_PREFIX}${ownerId}:${token}:1`)
-                    .setLabel('Contributors').setEmoji('<:man_of_culture:1186287184106496112>').setStyle(ButtonStyle.Primary)
+                    .setLabel('Contributors').setEmoji('<:man_of_culture:1578916661573062768>').setStyle(ButtonStyle.Primary)
                     .setDisabled(stats.contributors.length === 0)
             ));
         } else {
