@@ -24,7 +24,7 @@ class ScoutServerRegistry {
                 onDataChanged: () => this.invalidatePublished(server) }) : null;
             const ingestor = channelId ? new Ingestor({ client: options.client, store, server, channelId,
                 rosterStore: options.rosterStore, guildId: config.guildId,
-                diagnostics: options.diagnostics, officerChannelId: config.officerChannelID }) : null;
+                diagnostics: options.diagnostics, officerChannelId: config.logChannelID }) : null;
             const context = Object.freeze({ server, label: server === 'gold' ? 'Gold' : 'Silver', channelId, store, ingestor, readOnly: server === 'gold' });
             this.byServer.set(server, context);
             if (channelId) {

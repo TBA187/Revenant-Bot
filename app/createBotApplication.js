@@ -42,7 +42,7 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
     const cooldowns = new CommandCooldowns();
     const scoutRosterStore = new ScoutRosterStore({ db: scoutDb, guildId: config.guildId, guildMemberRoleID: config.guildMemberRoleID });
     const scoutAuditLogger = new ScoutAuditLogger({ client, guildId: config.guildId,
-        channelId: config.logChannelID, officerChannelId: config.officerChannelID, ownerId: config.ownerID });
+        channelId: config.logChannelID, officerChannelId: config.logChannelID, ownerId: config.ownerID });
     const scoutServers = new ScoutServerRegistry({ client, db: scoutDb, config, rosterStore: scoutRosterStore,
         auditLogger: scoutAuditLogger, dataPath: path.join(rootPath, 'data') });
     const silver = scoutServers.get('silver');

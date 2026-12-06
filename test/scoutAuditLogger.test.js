@@ -165,6 +165,19 @@ test('officer alert replies cannot send to a different guild', async t => {
     await logger.flush();
 });
 
+test('alert replies work when the log channel also receives officer alerts', async () => {
+    const sent = [];
+    const logger = new ScoutAuditLogger({ guildId: 'guild', channelId: 'log', officerChannelId: 'log',
+        client: { channels: { cache: new Map([
+            ['log', { guildId: 'guild', async send(payload) { sent.push(payload); return { id: String(sent.length) }; } }]
+        ]) } } });
+    logger.enqueue(event('confirmed'), async () => ['alert']);
+    await logger.flush();
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].content.endsWith('https://discord.com/channels/guild/log/1**'), true);
+    assert.deepEqual(sent[1].reply, { messageReference: 'alert', failIfNotExists: true });
+});
+
 test('saved alert lookups preserve Gold and Silver scope and edit revision ownership', async () => {
     const { PvpScoutStore } = require('../features/pvp-scouting/PvpScoutStore.js');
     for (const server of ['gold', 'silver']) {

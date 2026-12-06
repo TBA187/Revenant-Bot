@@ -12,7 +12,7 @@ Revenant is a Node.js Discord bot for Pokémon Revolution Online. Its features i
 
 1. Install dependencies with `npm ci`.
 2. Copy `.env.example` to `.env` and set `TOKEN` and `CLIENT_ID`.
-3. Set `guildId`, role IDs, and channel IDs in `config.json`. `pvpScoutingChannelID` must be the single Silver scouting channel. Welcome destinations use the `welcome*ChannelID` fields; dungeon recruitment uses `dungeonChannelID` and `dungeonRoleID`. Leave IDs as strings.
+3. Set `guildId`, role IDs, and channel IDs in `config.json`. `pvpScoutingChannelID` must be the single Silver scouting channel. Welcome destinations use the `welcome*ChannelID` fields; dungeon recruitment uses `dungeonChannelID` and `dungeonRoleID`. `logChannelID` receives scout audit logs, staff review alerts, and message-builder audit entries; without it, those are skipped. Leave IDs as strings.
 4. Enable the Server Members and Message Content gateway intents for the Revenant application under **Bot → Privileged Gateway Intents** in the [Discord Developer Portal](https://discord.com/developers/applications). Server Members supports welcome messages and roster tracking. Message Content supports scouting text and screenshots.
 5. Set `STORAGE_MODE=json` to run with local dungeon storage and scouting disabled. To enable scouting, copy Crow Control’s MySQL connection details into `SCOUT_DB_*` and set `STORAGE_MODE=auto`. The bots use the existing scouting tables. Set `revenantScoutingChannelID` in Crow Control to Revenant’s Silver scouting channel ID to enable shared lookup and moderation there.
 6. Start the bot with `npm start`.
