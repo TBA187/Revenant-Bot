@@ -13,15 +13,15 @@ Revenant is a Node.js Discord bot for Pokémon Revolution Online. Its features i
 1. Install dependencies with `npm ci`.
 2. Copy `.env.example` to `.env` and set `TOKEN` and `CLIENT_ID`.
 3. Set `guildId`, role IDs, and channel IDs in `config.json`. `pvpScoutingChannelID` must be the single Silver scouting channel. Welcome destinations use the `welcome*ChannelID` fields; dungeon recruitment uses `dungeonChannelID` and `dungeonRoleID`. Leave IDs as strings.
-4. Enable the Server Members and Message Content gateway intents for the bot in the Discord Developer Portal. Scouting reads messages and maintains member-linked records.
-5. Configure `SCOUT_DB_HOST`, `SCOUT_DB_USER`, `SCOUT_DB_PASSWORD`, and `SCOUT_DB_NAME` for the shared CC-Bot scouting database. Apply `sql/create_pvp_scout_tables.sql` to that database. No Revenant-owned database is required.
+4. Enable the Server Members and Message Content gateway intents for the Revenant application under **Bot → Privileged Gateway Intents** in the [Discord Developer Portal](https://discord.com/developers/applications). Server Members supports welcome messages and roster tracking. Message Content supports scouting text and screenshots.
+5. Set `STORAGE_MODE=json` to run with local dungeon storage and scouting disabled. To enable scouting, copy Crow Control’s MySQL connection details into `SCOUT_DB_*` and set `STORAGE_MODE=auto`. The bots use the existing scouting tables. Set `revenantScoutingChannelID` in Crow Control to Revenant’s Silver scouting channel ID to enable shared lookup and moderation there.
 6. Start the bot with `npm start`.
 
 The bot registers guild slash commands when `guildId` is set. Scouting is the only feature that uses MySQL, through the shared scouting connection. Dungeon recruitment stores active runs in `data/dungeon_runs.json`. Other commands do not require MySQL. Keep `.env` private and do not commit it.
 
 ## Commands
 
-- `/scout` searches Silver by default. It also offers Gold and Cross Server searches against the shared archive when the database is configured. Revenant ingests reports only from its Silver channel.
+- `/scout` searches Silver by default. Silver includes published reports from both guilds. Gold and Cross Server are also available. Reports display their Discord guild of origin. Revenant ingests reports only from its Silver channel.
 - `/scout-review` lets staff review uncertain reports from the Silver channel.
 - `/scout-settings` lets staff manage scout lists and Silver reports.
 - `/scout-stats` shows scout statistics.
@@ -36,7 +36,6 @@ Random PvP cards use Pokémon and item emojis uploaded to the Revenant applicati
 
 ## Configuration files
 
-- `config.json` contains the guild, role, welcome, dungeon, audit, and Silver scouting channel IDs, plus the blocked/ignored channel lists for message editing and logs.
+- `config.json` contains the guild, role, welcome, dungeon, audit, and Silver scouting channel IDs, plus the blocked/ignored channel lists for message editing and logs. Set `tbaUserID` to the owner's Discord user ID to grant access to every command in the configured guild.
 - `.env` contains bot credentials, `SCOUT_DB_*` for the shared scouting database, and its `STORAGE_MODE`.
-- `sql/create_pvp_scout_tables.sql` defines the scouting tables used by the bot.
 - `features/random-pvp/randomPvpSets.json` contains the Random PvP set catalog.

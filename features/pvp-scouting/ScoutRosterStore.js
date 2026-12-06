@@ -1,6 +1,6 @@
 // Stores guild profiles, server preferences and the friendly-player list.
 'use strict';
-const { ensureScoutTables } = require('./ScoutSchema.js');
+const { verifyScoutTables, rosterTables } = require('./ScoutDatabase.js');
 
 
 const { cleanIgn, normalizeIgn } = require('./PvpScoutParser.js');
@@ -52,6 +52,7 @@ function ignAliases(value) {
 class ScoutRosterStore {
     constructor(options = {}) {
         this.db = options.db;
+        this.guildId = String(options.guildId || '');
         this.guildMemberRoleID = String(options.guildMemberRoleID || '');
         this.schemaReady = false;
         this.schemaPromise = null;
@@ -60,12 +61,12 @@ class ScoutRosterStore {
         this.friendlyIgnCache = new Map();
         this.friendlyIgnRequests = new Map();
         this.friendlyIgnRevision = 0;
-        this.selectedServerCache = new Map();
-        this.selectedServerRevisions = new Map();
-        this.selectedServerRevision = 0;
-        this.selectedServerHydratedGuilds = new Set();
-        this.selectedServerHydration = new Map();
-        this.selectedServerRequests = new Map();
+    }
+
+    assertGuild(guildId) {
+        if (this.guildId && String(guildId) !== this.guildId) {
+            throw new Error('The scout roster belongs to another Discord guild.');
+        }
     }
 
     async ensureSchema() {
@@ -74,11 +75,7 @@ class ScoutRosterStore {
         if (!this.db?.query) throw new Error('The scout roster database is unavailable.');
 
         this.schemaPromise = (async () => {
-            await ensureScoutTables(this.db, [
-                'pvp_scout_friendly_list',
-                'guild_members',
-                'pvp_scout_member_seed'
-            ]);
+            await verifyScoutTables(this.db, rosterTables);
             this.schemaReady = true;
         })().catch(error => {
             this.schemaPromise = null;
@@ -97,6 +94,7 @@ class ScoutRosterStore {
     }
 
     async seedCurrentGuildMembers(guild, roleId, { signal } = {}) {
+        this.assertGuild(guild?.id);
         if (!guild?.id || !roleId) return { added: 0, restored: 0, former: 0, updated: 0, alreadySeeded: false, profileUpdates: [] };
         const guildId = String(guild.id);
         if (this.seedPromises.has(guildId)) return this.seedPromises.get(guildId);
@@ -174,6 +172,7 @@ class ScoutRosterStore {
     }
 
     async saveMember(member, guildId, status = 'current') {
+        this.assertGuild(guildId);
         await this.ensureSchema();
         const profile = profileFor(member);
         const state = status === 'former' ? 'former' : 'current';
@@ -220,6 +219,7 @@ class ScoutRosterStore {
     }
 
     async handleMemberRemove(member, guildId) {
+        this.assertGuild(guildId);
         await this.ensureSchema();
         const profile = profileFor(member);
         await this.db.query(`
@@ -239,6 +239,7 @@ class ScoutRosterStore {
     }
 
     async updateMemberProfile(member, guildId) {
+        this.assertGuild(guildId);
         await this.ensureSchema();
         const profile = profileFor(member);
         await this.db.query(`
@@ -256,6 +257,7 @@ class ScoutRosterStore {
     }
 
     async saveFriendly(guildId, ign, member = null) {
+        this.assertGuild(guildId);
         await this.ensureSchema();
         const name = cleanIgn(ign);
         const key = normalizeIgn(name);
@@ -282,6 +284,7 @@ class ScoutRosterStore {
     }
 
     async editFriendly(guildId, entryId, ign) {
+        this.assertGuild(guildId);
         await this.ensureSchema();
         const name = cleanIgn(ign);
         const key = normalizeIgn(name);
@@ -304,6 +307,7 @@ class ScoutRosterStore {
     }
 
     async removeFriendly(guildId, entryId) {
+        this.assertGuild(guildId);
         await this.ensureSchema();
         await this.db.query(
             'DELETE FROM pvp_scout_friendly_list WHERE guild_id = ? AND entry_id = ?',
@@ -364,101 +368,8 @@ class ScoutRosterStore {
         return rows[0] || null;
     }
 
-    async getSelectedServer(guildId, discordId, { fresh = false } = {}) {
-        const key = `${String(guildId)}:${String(discordId)}`;
-        if (!fresh && this.selectedServerRequests.has(key)) return this.selectedServerRequests.get(key);
-        if (fresh) this.selectedServerRevisions.set(key, ++this.selectedServerRevision);
-        const revision = this.selectedServerRevisions.get(key) || 0;
-        const request = this.getMember(guildId, discordId).then(row => {
-            const selected = row?.selected_server || null;
-            // A read started before a selection was saved must not replace it in the cache.
-            if ((this.selectedServerRevisions.get(key) || 0) === revision) this.selectedServerCache.set(key, selected);
-            return this.selectedServerCache.get(key) ?? null;
-        }).finally(() => {
-            if (this.selectedServerRequests.get(key) === request) this.selectedServerRequests.delete(key);
-        });
-        this.selectedServerRequests.set(key, request);
-        return request;
-    }
-
-    getCachedSelectedServer(guildId, discordId) {
-        const key = `${String(guildId)}:${String(discordId)}`;
-        if (this.selectedServerCache.has(key)) return this.selectedServerCache.get(key);
-        return this.selectedServerHydratedGuilds.has(String(guildId)) ? null : undefined;
-    }
-
-    rememberSelectedServer(guildId, discordId, server) {
-        const key = `${String(guildId)}:${String(discordId)}`;
-        this.selectedServerCache.set(key, server);
-        this.selectedServerRevisions.set(key, ++this.selectedServerRevision);
-    }
-
-    async hydrateSelectedServers(guildId) {
-        const guild = String(guildId);
-        if (this.selectedServerHydration.has(guild)) return this.selectedServerHydration.get(guild);
-        const revision = this.selectedServerRevision;
-        const task = (async () => {
-            await this.ensureSchema();
-            const [rows] = await this.db.query(
-                'SELECT discord_id, selected_server FROM guild_members WHERE guild_id = ?', [guild]);
-            for (const row of rows) {
-                const key = `${guild}:${String(row.discord_id)}`;
-                if ((this.selectedServerRevisions.get(key) || 0) <= revision) {
-                    this.selectedServerCache.set(key, row.selected_server || null);
-                }
-            }
-            this.selectedServerHydratedGuilds.add(guild);
-            return rows.length;
-        })().finally(() => this.selectedServerHydration.delete(guild));
-        this.selectedServerHydration.set(guild, task);
-        return task;
-    }
-
-    async setSelectedServer(guildId, member, server, { toggle = false, beforeCommit } = {}) {
-        if (server !== null && !['gold', 'silver', 'cross'].includes(server)) throw new Error('Select Gold, Silver, or Cross Server.');
-        await this.ensureSchema();
-        const profile = profileFor(member);
-        const current = Boolean(member.roles?.cache?.has(this.guildMemberRoleID)
-            || (Array.isArray(member.roles) && member.roles.includes(this.guildMemberRoleID)));
-        const connection = await this.db.getConnection();
-        try {
-            await connection.beginTransaction();
-            // The upsert locks this profile before reading its preference. Repeated
-            // clicks and separate panels cannot overwrite a selection mid-save.
-            await connection.query(`INSERT INTO guild_members
-                (guild_id, discord_id, username, global_name, server_nickname, server_nickname_normalized, status, role_added_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, IF(? = 'current', CURRENT_TIMESTAMP(3), NULL))
-                ON DUPLICATE KEY UPDATE username = VALUES(username), global_name = VALUES(global_name),
-                    server_nickname = VALUES(server_nickname), server_nickname_normalized = VALUES(server_nickname_normalized),
-                    role_added_at = IF(VALUES(status) = 'current' AND status <> 'current', CURRENT_TIMESTAMP(3), role_added_at),
-                    former_at = IF(VALUES(status) = 'current', NULL, former_at),
-                    status = IF(VALUES(status) = 'current', 'current', status)`,
-            [String(guildId), profile.discordId, profile.username, profile.globalName, profile.nickname,
-                profile.nicknameNormalized, current ? 'current' : 'other', current ? 'current' : 'other']);
-            const [rows] = await connection.query(`SELECT selected_server FROM guild_members
-                WHERE guild_id = ? AND discord_id = ? FOR UPDATE`, [String(guildId), profile.discordId]);
-            const previous = rows[0]?.selected_server || null;
-            const selected = toggle && previous === server ? null : server;
-            await connection.query(`UPDATE guild_members SET selected_server = ?
-                WHERE guild_id = ? AND discord_id = ?`, [selected, String(guildId), profile.discordId]);
-            // Role changes use this same row lock, so another selection cannot
-            // commit while Discord is still applying the current one.
-            if (beforeCommit) await beforeCommit({ previous, selected });
-            await connection.commit();
-            this.memberNamesCache = null;
-            this.rememberSelectedServer(guildId, profile.discordId, selected);
-            return { previous, selected };
-        } catch (error) {
-            await connection.rollback().catch(() => {});
-            this.selectedServerCache.delete(`${String(guildId)}:${profile.discordId}`);
-            this.selectedServerHydratedGuilds.delete(String(guildId));
-            throw error;
-        } finally {
-            connection.release();
-        }
-    }
-
     async editMember(guildId, discordId, username, nickname) {
+        this.assertGuild(guildId);
         await this.ensureSchema();
         const cleanUsername = String(username || '').trim().slice(0, 128);
         if (!cleanUsername) throw new Error('Discord username cannot be empty.');
@@ -472,6 +383,7 @@ class ScoutRosterStore {
     }
 
     async removeMember(guildId, discordId) {
+        this.assertGuild(guildId);
         await this.ensureSchema();
         await this.db.query(
             'DELETE FROM guild_members WHERE guild_id = ? AND discord_id = ?',

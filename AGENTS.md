@@ -2,7 +2,7 @@
 
 ## Project overview
 
-Revenant is a Discord bot for Pokémon Revolution Online built with Node.js, CommonJS, and discord.js v14. PvP scouting uses MySQL/MariaDB through `mysql2/promise`. Its features include Silver PvP scouting, `/randompvp`, welcome messages, staff bot-message editing, and dungeon recruitment. `/randompvp` reads a local set catalog. Scouting ingests from one Silver channel; Gold and Cross Server lookup use the shared scouting database as read-only sources. The bot is intended to grow with additional guild features over time.
+Revenant is a Discord bot for Pokémon Revolution Online built with Node.js, CommonJS, and discord.js v14. PvP scouting uses MySQL/MariaDB through `mysql2/promise`. Its features include Silver PvP scouting, `/randompvp`, welcome messages, staff bot-message editing, and dungeon recruitment. `/randompvp` reads a local set catalog. Scouting ingests from one Silver channel; Gold, Silver, and Cross Server lookup read published reports from both guilds. The bot is intended to grow with additional guild features over time.
 
 ## Development commands
 
@@ -30,7 +30,7 @@ Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved v
 - Start with the affected command or feature. Follow its related commands, events, components, services, stores, SQL, and recovery paths where shared behavior could be affected.
 - Revenant ingests scouting messages from one configured Silver channel. Do not add a Gold intake channel or server-preference prompt. `/scout` defaults to Silver and keeps Gold, Silver, and Cross Server as search choices; Gold and Cross Server searches read shared database records without starting a Gold ingestor.
 - Keep each scouting row's original server identity, source message ID, reply links, dates, and review history. A Cross Server result must continue to show which server supplied each report.
-- Scout report submissions and staff review actions write to the configured Silver channel. Gold archive access is read-only in Revenant.
+- Scout submissions and staff tools write only to Revenant’s Silver archive. Crow Control staff can moderate Revenant records through their own bot.
 - `SCOUT_DB_*` is shared with CC-Bot only for scouting. Revenant has no separate database connection; do not pass the scouting pool into non-scout features. Dungeon recruitment stores active runs in local JSON.
 - `/randompvp` reads `features/random-pvp/randomPvpSets.json` and shared Pokémon parsing helpers. It must not depend on MySQL or other bot features to resolve the local catalog.
 - Keep welcome and message-builder permissions, channel references, private drafts, and Revenant asset usage aligned with `config.json`. Dungeon recruitment must retain its run locks, JSON recovery, deadline retry behavior, role mention controls, reminders, and shutdown cleanup.
@@ -68,12 +68,12 @@ Use Node.js 22 or later (Node.js 24 is recommended). Dependencies and resolved v
 ## Database and durable state
 
 - PvP scouting is the only feature that uses MySQL, through `db/createDatabaseConnection.js` and `SCOUT_DB_*`. No Revenant-owned database is configured; do not use the scouting pool for non-scout features.
-- `STORAGE_MODE` controls startup checks for the scouting connection. Scouting archives require MySQL; supported non-scout state is kept in feature-specific local files.
+- `STORAGE_MODE=json` disables the scouting connection. Supported non-scout state is kept in feature-specific local files.
 - Preserve stable record IDs, statuses, source links, and delivery state in each feature's configured storage. Retries must not duplicate records or external delivery.
 - Persist durable local recovery state before relying on later work. Use feature-specific JSON formats and preserve pending operations until their intended actions complete.
 - Reuse `utils/jsonFile.js` for applicable JSON reads and writes. Preserve atomic replacement, write-failure handling, and corrupt-file preservation.
 - Treat ignored files under `data/` as potentially essential recovery data. Do not delete, reset, or regenerate them during routine cleanup. Avoid editing live state while the bot is running; use temporary paths for checks.
-- Change SQL schemas only when required. Never delete production data; keep `sql/` definitions and runtime schema setup compatible.
+- Both bots use Crow Control’s scouting tables. Revenant verifies the existing tables with SELECT and scopes archive writes to its configured Discord channel and roster writes to its guild.
 
 ## Scouting, Random PvP, and OCR
 

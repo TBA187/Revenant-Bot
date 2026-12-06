@@ -23,12 +23,17 @@ function createInteractionHandler({ lifecycle, commandMap, commandConfig, consol
                 if (command) await command.execute(interaction);
                 return;
             }
+            if (interaction.customId?.startsWith('scout-sources:')) {
+                const sources = commandMap.get('scout-review')?.sourceManager || commandMap.get('scout-settings')?.sourceManager;
+                if (sources && await sources.handleInteraction(interaction)) return;
+            }
             if ((interaction.isButton() || interaction.isModalSubmit())
                 && interaction.customId?.startsWith('scout-deleted:')
                 && await handleScoutDeletionInteraction(interaction, commandConfig)) return;
 
             const method = interaction.isButton() ? 'handleButton'
-                : interaction.isStringSelectMenu() ? 'handleSelect'
+                : interaction.isStringSelectMenu() || interaction.isUserSelectMenu?.() || interaction.isChannelSelectMenu?.()
+                    ? 'handleSelect'
                     : interaction.isModalSubmit() ? 'handleModal' : null;
             if (!method) return;
             for (const command of new Set(commandMap.values())) {

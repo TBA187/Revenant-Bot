@@ -39,11 +39,8 @@ class BotApplication {
 
     async bootstrap() {
         try {
-            const { definitions } = (() => {
-                const definitions = loadCommands({ rootPath: this.rootPath, commandConfig: this.commandConfig,
-                    commandMap: this.commandMap });
-                return { definitions };
-            })();
+            const definitions = loadCommands({ rootPath: this.rootPath, commandConfig: this.commandConfig,
+                commandMap: this.commandMap });
             const { modules } = loadEvents({ rootPath: this.rootPath });
             registerEvents({ modules, client: this.client, commandConfig: this.commandConfig,
                 lifecycle: this.lifecycle, consoleObject: console });
@@ -57,11 +54,14 @@ class BotApplication {
             }
 
             const scoutingConnected = await (this.scoutDb?.initPromise ?? false);
-            if (!scoutingConnected) console.warn('[REVENANT LOG] Scouting database is not connected; configure SCOUT_DB_HOST, SCOUT_DB_USER and SCOUT_DB_NAME when ready.');
+            if (!scoutingConnected && this.scoutDb?.hasRequiredConfig) console.warn('[REVENANT LOG] Scouting database is not connected; configure SCOUT_DB_HOST, SCOUT_DB_USER and SCOUT_DB_NAME when ready.');
 
             await this.client.login(this.token);
         } catch (error) {
-            console.error('[REVENANT LOG] Startup failed:', error.message);
+            const message = error.code === 4014 || /used disallowed intents/iu.test(error.message)
+                ? 'Discord rejected the gateway intents. Enable Server Members Intent and Message Content Intent on the Bot page for the Revenant application.'
+                : error.message;
+            console.error('[REVENANT LOG] Startup failed:', message);
             await this.shutdown('startup failure', 1);
         }
     }
@@ -69,8 +69,11 @@ class BotApplication {
     async onReady() {
         if (this.lifecycle.stopping) return;
         console.log(`[REVENANT LOG] Logged in as ${this.client.user.tag}`);
+        void this.discordTransport?.startWarmup?.();
         this.client.user.setPresence({ status: 'online', activities: [{ name: 'Revenant', type: ActivityType.Watching }] });
         if (this.scoutDb?.hasRequiredConfig) {
+            void this.scoutServers.warmAutocomplete?.().catch(error =>
+                console.warn('[REVENANT LOG] Could not preload scout autocomplete:', error.message));
             this.scoutServers.start().catch(error => console.error('[REVENANT LOG] Scout ingestion failed to start:', error.message));
         }
     }
@@ -87,6 +90,7 @@ class BotApplication {
                 this.scoutServers.stop(),
                 this.scoutAuditLogger.flush(),
                 this.client.destroy(),
+                this.discordTransport?.stop?.(),
                 this.scoutDb?.end?.()
             ];
             await Promise.allSettled(cleanup);

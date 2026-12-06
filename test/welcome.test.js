@@ -6,7 +6,9 @@ const fs = require('node:fs');
 const { MessageFlags } = require('discord.js');
 const Welcome = require('../commands/welcome.js');
 const guildMemberAdd = require('../events/guildMemberAdd.js');
+const guildMemberRemove = require('../events/guildMemberRemove.js');
 const { BotApplication } = require('../app/BotApplication.js');
+const { REVENANT_EMOJI_URL } = require('../features/welcomeMessages.js');
 
 const MEMBER_ID = '123456789012345678';
 const CONFIG = { leaderRoleID: 'leader', adminRoleID: 'admin', officerRoleID: 'officer' };
@@ -60,26 +62,55 @@ test('/welcome rejects a user who is not in the server privately', async () => {
     assert.equal(i.calls[0][1].embeds, undefined);
 });
 
-test('the join message uses the configured channel and Revenant logo without unintended mentions', async t => {
+test('the join message uses Spanish channel guidance, the member avatar and the optimized banner', async t => {
     const sent = [];
     const channel = { isTextBased: () => true, send: async payload => { sent.push(payload); } };
     const guild = { memberCount: 42, channels: { cache: new Map([['welcome', channel]]) } };
     t.mock.method(process, 'cwd', () => 'elsewhere');
-    await guildMemberAdd.execute(member(guild), { welcomeChannelID: 'welcome', welcomeAnnouncementsChannelID: 'announcements' });
+    await guildMemberAdd.execute(member(guild), { welcomeChannelID: 'welcome' });
     assert.equal(sent.length, 1);
     const [payload] = sent;
-    assert.equal(payload.flags, MessageFlags.IsComponentsV2);
+    assert.equal(payload.flags, undefined);
+    assert.equal(payload.content, '**🎉 ¡Bienvenido, <@' + MEMBER_ID + '>! 🎉**');
     assert.deepEqual(payload.allowedMentions, { users: [MEMBER_ID] });
-    const json = JSON.stringify(payload.components.map(item => item.toJSON()));
-    assert.match(json, /<#announcements>/u);
-    assert.match(json, /Revenant Server/u);
-    const files = payload.files.map(file => file.name);
-    const images = [...json.matchAll(/attachment:\/\/([\w.]+)/gu)].map(match => match[1]);
-    assert.deepEqual(images, files);
+    const embed = payload.embeds[0].toJSON();
+    assert.match(embed.description, /\*\*Bienvenido al servidor de ¡REVENANT! Disfruta tu estadía aquí\.\*\*/u);
+    assert.match(embed.description, /**📖 Reglas y roles: <#689618210458173490>**/u);
+    assert.match(embed.description, /**🚨 Anuncios: <#536748676970971172>**/u);
+    assert.match(embed.description, /**📚 Guías: <#1413715159775576114>**/u);
+    assert.doesNotMatch(embed.description, /Equipos PvP|Dungeon Top/u);
+    assert.equal(embed.thumbnail.url, 'https://example.com/avatar.png');
+    assert.equal(embed.image.url, 'attachment://revenant_banner.webp');
+    assert.equal(embed.footer.text, 'Revenant Server • 42 members');
+    assert.equal(embed.footer.icon_url, REVENANT_EMOJI_URL);
+    assert.ok(embed.timestamp);
+    assert.deepEqual(payload.files.map(file => file.name), ['revenant_banner.webp']);
     assert.ok(fs.existsSync(payload.files[0].attachment));
     await guildMemberAdd.execute(member(guild), { welcomeChannelID: 'missing' });
     await guildMemberAdd.execute(member(guild), { welcomeChannelID: '' });
     assert.equal(sent.length, 1);
+});
+
+test('the leave embed uses the plain username, shared footer and goodbye thumbnail', async () => {
+    const sent = [];
+    const channel = { isTextBased: () => true, send: async payload => { sent.push(payload); } };
+    const guild = { memberCount: 42, channels: { cache: new Map([['leave', channel]]) } };
+    await guildMemberRemove.execute(member(guild), { leaveChannelID: 'leave' });
+
+    assert.equal(sent.length, 1);
+    const [payload] = sent;
+    assert.equal(payload.content, undefined);
+    assert.deepEqual(payload.allowedMentions, { parse: [] });
+    const embed = payload.embeds[0].toJSON();
+    assert.equal(embed.description, '### NewMember ¡Hasta la vista, veiveee! 😢');
+    assert.equal(embed.color, 0xD9534F);
+    assert.equal(embed.thumbnail.url, 'attachment://bulbasaur_bye.webp');
+    assert.equal(embed.image, undefined);
+    assert.equal(embed.footer.text, 'Revenant Server • 42 members');
+    assert.equal(embed.footer.icon_url, REVENANT_EMOJI_URL);
+    assert.ok(embed.timestamp);
+    assert.equal(payload.files[0].name, 'bulbasaur_bye.webp');
+    assert.ok(fs.existsSync(payload.files[0].attachment));
 });
 
 test('the activity reads Watching Revenant at startup', async t => {

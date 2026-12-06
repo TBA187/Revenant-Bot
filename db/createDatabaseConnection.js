@@ -17,9 +17,9 @@ function createDatabaseConnection(options = {}) {
         database: getSetting('NAME'),
         port: getSetting('PORT') || 3306
     };
-    const configurationError = options.validateConfig?.(databaseConfig, env) || null;
-    const hasRequiredDbConfig = Boolean(databaseConfig.host && databaseConfig.user && databaseConfig.database && !configurationError);
-    const poolConfig = configurationError ? {} : databaseConfig;
+    const hasRequiredDbConfig = Boolean(STORAGE_MODE !== 'json' && databaseConfig.host && databaseConfig.user
+        && databaseConfig.database);
+    const poolConfig = hasRequiredDbConfig ? databaseConfig : {};
 
     const db = mysql.createPool({
         host: poolConfig.host,
@@ -110,6 +110,9 @@ function createDatabaseConnection(options = {}) {
 
     async function ensureDatabaseAttemptAllowed() {
         checkOpen();
+        if (!hasRequiredDbConfig) {
+            throw Object.assign(new Error('The PvP scouting database is disabled or unconfigured.'), { code: 'DATABASE_UNAVAILABLE' });
+        }
         if (!health.isUnavailable()) return;
         if (!health.canAttempt()) throw health.unavailableError();
 
@@ -187,11 +190,6 @@ function createDatabaseConnection(options = {}) {
 
     // Startup uses rawQuery so the query retry wrapper does not create nested retry loops.
     const connectWithRetry = async () => {
-        if (configurationError) {
-            console.error(`[${logPrefix}] ${configurationError}`);
-            return false;
-        }
-
         if (STORAGE_MODE === 'json') {
             console.log(`[${logPrefix}] STORAGE_MODE=json. Skipping startup MySQL connection check.`);
             return false;

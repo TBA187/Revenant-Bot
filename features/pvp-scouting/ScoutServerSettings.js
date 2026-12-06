@@ -1,5 +1,7 @@
 'use strict';
 
+const { isBotOwner } = require('../../utils/botOwner.js');
+
 const { PermissionFlagsBits } = require('discord.js');
 
 const SERVERS = Object.freeze({
@@ -11,6 +13,7 @@ const SERVERS = Object.freeze({
 function canUseGuildSettings(interaction, config) {
     if (!interaction.inGuild?.()) return false;
     if (String(interaction.guildId || interaction.guild?.id || '') !== String(config.guildId || '')) return false;
+    if (isBotOwner(interaction, config)) return true;
     const roles = interaction.member?.roles;
     const permittedRoles = [config.guildMemberRoleID, config.officerRoleID, config.adminRoleID, config.leaderRoleID]
         .filter(Boolean).map(String);

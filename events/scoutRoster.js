@@ -9,7 +9,7 @@ module.exports = {
         const store = config.scoutRosterStore;
         const guildId = String(config.guildId || '');
         const roleId = String(config.guildMemberRoleID || '');
-        if (!store || !guildId || !roleId) return;
+        if (config.scoutingEnabled === false || !store || !guildId || !roleId) return;
         const signal = config.shutdownSignal;
         let retry;
         const stopped = () => signal?.aborted;

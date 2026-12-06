@@ -1,6 +1,8 @@
 // Tells officers when a published scout message is deleted and lets them keep, repost, remove or edit the report.
 'use strict';
 
+const { isBotOwner } = require('../../utils/botOwner.js');
+
 const { ActionRowBuilder, AuditLogEvent, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, ModalBuilder } = require('discord.js');
 const { setTimeout: delay } = require('node:timers/promises');
 const { scoutIds } = require('./ScoutChanges.js');
@@ -382,7 +384,8 @@ async function handleScoutDeletionInteraction(interaction, config) {
     const review = config.scoutServers?.get?.(server)?.ingestor?.deletions;
     if (!review) return false;
     const roles = interaction.member?.roles?.cache;
-    const staff = config.ownerID && String(interaction.user?.id) === String(config.ownerID)
+    const staff = isBotOwner(interaction, config)
+        || (config.ownerID && String(interaction.user?.id) === String(config.ownerID))
         || Boolean(roles?.some(role => [config.leaderRoleID, config.adminRoleID, config.officerRoleID]
             .filter(Boolean).map(String).includes(String(role.id))));
     if (!interaction.inGuild?.() || !staff) {

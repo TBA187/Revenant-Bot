@@ -15,7 +15,7 @@ Use this skill when a feature needs configuration, a store, an event listener, a
 
 ## Database and durable files
 
-- Use the `SCOUT_DB_*` connection only for PvP scouting. No non-scout Revenant feature should use that pool. Add durable feature state through local JSON where appropriate; the scouting archive requires MySQL. Maintain the scouting schema in `sql/` when it changes.
+- Use the `SCOUT_DB_*` connection only for PvP scouting. No non-scout Revenant feature should use that pool. Add durable feature state through local JSON where appropriate; the scouting archive requires MySQL. Crow Control owns the scouting schema. Revenant shares the existing tables and verifies them with SELECT.
 - Store durable recovery state through `utils/jsonFile.js` where appropriate. Do not delete ignored runtime state during routine cleanup.
 
 ## Startup, event registration, and shutdown

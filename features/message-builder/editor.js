@@ -1,7 +1,7 @@
 // Manage private message previews, owner-bound editing sessions, and confirmed publication.
 'use strict';
 const { randomBytes } = require('node:crypto');
-const { hasAllowedRole, currentMember } = require('./permissions.js');
+const { hasStaffAccess } = require('./permissions.js');
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, CheckboxBuilder, EmbedBuilder, FileUploadBuilder, LabelBuilder, MessageFlags, ModalBuilder, RadioGroupBuilder, StringSelectMenuBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { DraftValidationError, EmbedDraft, EmbedFieldDraft, EmbedMediaDraft, MessageAttachmentDraft, MAX_MESSAGE_CONTENT, MAX_TITLE, MAX_AUTHOR_NAME, MAX_FOOTER_TEXT, MAX_FIELD_NAME, MAX_FIELD_VALUE, MAX_FIELDS, MAX_MESSAGE_ATTACHMENTS, MAX_MESSAGE_JSON_BYTES, DEFAULT_UPLOAD_LIMIT_BYTES, LOGO_PATH, LOGO_FILENAME, LOGO_ATTACHMENT_URL, draftFromMessage, loadEmbeddedMessageFiles, validateEmbedDraft, buildMediaFiles, buildMessageAttachmentFiles, relatedAttachmentIdsFromMessage, reconcileEditAttachments, visibleEmbedEditOptions, readAttachmentBytes, exportMessageJson, importMessageJson, formatEmbedChanges, populatedEmbedProperties, parseEmbedTimestamp, formatEmbedTimestamp, normalizeEmbedColor, expandLiteralLineBreaks, expandFieldSpacingEscapes, isHttpsUrl, isImageAttachment } = require('./draft.js');
 const PREFIX = 'send_message:';
@@ -209,7 +209,7 @@ class EmbedBuilderSession {
             return 'This message has already been processed.';
         if (interaction.user.id !== this.ownerId)
             return 'This embed builder belongs to another user.';
-        if (!hasAllowedRole(currentMember(interaction), this.controller.allowedRoles))
+        if (!this.controller.canBuild(interaction))
             return '### No permission!';
         return null;
     }
@@ -503,6 +503,7 @@ class BuilderController {
         this.sessions = new Map();
         this.closed = new Map();
     }
+    canBuild(interaction) { return hasStaffAccess(interaction, this.config, this.allowedRoles); }
     createSession(props) { return new EmbedBuilderSession(this, props); }
     logError(message, error) { console.error(`[REVENANT LOG] ${message}:`, { name: error?.name, code: error?.code, message: error?.message }); }
     async resolve(interaction, { modal = false } = {}) {

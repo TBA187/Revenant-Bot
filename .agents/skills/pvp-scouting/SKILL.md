@@ -11,26 +11,26 @@ Revenant ingests PvP scouting messages from one configured Silver channel. It ar
 
 | Area | Code |
 | --- | --- |
-| Server routing | `ScoutServerRegistry.js`: `contexts()` returns configured intake contexts (Silver only); `searchContexts()` also includes the read-only Gold database context. `get()`, `forChannel()`, `warmAutocomplete()`, `start()`, and `stop()` own routing and lifecycle. |
+| Server routing | `ScoutServerRegistry.js`: `contexts()` returns configured intake contexts (Silver only); `searchContexts()` also includes two read-only publication contexts for Gold and Silver. `get()`, `forChannel()`, `warmAutocomplete()`, `start()`, and `stop()` own routing and lifecycle. |
 | Live events and ingestion | `events/pvpScouting.js` routes message create, update, and delete events to `PvpScoutIngestor.js`, which handles archive refresh, catch-up, grouping, and review alerts. |
 | OCR and images | `PvpScoutOcr.js` and the shared worker queue in `utils/runtimeMemoryOcr.js`; `ScoutImageUrls.js` refreshes signed Discord attachment URLs. |
 | Parsing | `PvpScoutParser.js`, `PokemonTeamParser.js`, `PokemonSpecies.js`, and `PokemonVocabulary.js` parse opponent details and teams. `PokemonTeamParser.js` also supplies name matching helpers to `/randompvp`. |
-| Storage | `PvpScoutStore.js` stores source messages, groups, checkpoints, corrections, reviews, and autocomplete data. `ScoutSchema.js` reads `sql/create_pvp_scout_tables.sql`. `ScoutRosterStore.js` manages guild profiles and the friendly list. |
+| Storage | `PvpScoutStore.js` stores source messages, groups, checkpoints, corrections, reviews, and autocomplete data. `ScoutDatabase.js` verifies the shared tables with SELECT, provides read-only lookup access, and builds channel-scoped upserts. `ScoutRosterStore.js` manages guild profiles and the friendly list. |
 | Review and staff tools | `ScoutReviewLearning.js`, `ScoutCorrectionWindow.js`, `ScoutDeletionReview.js`, `ScoutReportManager.js`, and `ScoutSourceManager.js` implement review, corrections, report editing, deletion handling, and source links. Staff server resolution defaults to Silver. |
 | Commands and presentation | `commands/scout.js`, `commands/scout-review.js`, `commands/scout-settings.js`, `commands/scout-stats.js`, `ScoutArchiveView.js`, and `ScoutPresentation.js`. Cross Server results keep each report's source server. |
 
 ## Behavior to preserve
 
 - A message from the configured Silver channel is written with `server = 'silver'`. Do not add a Gold monitor or Gold submission path to Revenant.
-- The Gold search store has no channel or ingestor. Its `searchAllServer` queries use the `server` column so existing Gold reports in the shared database remain searchable without changing their source identity.
+- The published search stores have no ingestors. Their queries filter published rows by game server and label each report using its Discord channel or guild.
 - `/scout` opens Silver by default and offers Gold, Silver, and Cross Server in its result selector. Omit Gold counts and Gold detail labels when no Gold records match.
-- Staff review, staff report edits, source management, and new report submissions operate on Silver. There is no per-member server preference prompt or server-selection settings command.
+- Staff review, staff report edits, source management, and new report submissions operate on Silver. The configured bot owner may use member and staff scouting controls without a role. There is no per-member server preference prompt or server-selection settings command.
 - Delayed staff-review screenshot refreshes stay bound to the displayed archive filter and must not update a reply after its controls switch to another archive.
 - Keep source message IDs, reply links, report dates, report grouping, and review history intact. Distinct battles remain distinct unless the existing explicit reply/link rules join them.
 - Preserve staff overrides, correction windows, edit review decisions, and learned review evidence when reparsing or refreshing reports. Do not treat uncertain OCR output as confirmed member or staff input.
-- Scouting reads and writes only through the shared `SCOUT_DB_*` pool. No separate Revenant database is configured; keep this pool exclusive to scouting.
+- Scouting reads and writes only through the shared `SCOUT_DB_*` pool. The shared tables hold reports from both guilds. Revenant scopes updates to its configured Silver channel and roster operations to its guild. Keep this pool exclusive to scouting.
 - Preserve database retry and shutdown behavior, the shared OCR worker queue, image download limits, and refreshed attachment handling.
-- SQL definitions and readers/writers must remain compatible. Do not delete or reset live database or ignored runtime recovery data as routine cleanup.
+- Crow Control owns the scouting schema. Keep readers and writers compatible with the existing tables. Do not delete or reset live database or ignored runtime recovery data as routine cleanup.
 
 ## Change guidance
 

@@ -2,14 +2,11 @@
 'use strict';
 
 const test = require('node:test');
+const { normalizeMessageRow } = require('../features/pvp-scouting/PvpScoutStore.js');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const ScoutSettings = require('../commands/scout-settings.js');
 const { ScoutReportManager } = require('../features/pvp-scouting/ScoutReportManager.js');
 const { reportVersion } = require('../features/pvp-scouting/ScoutReportAdminStore.js');
-const { normalizeMessageRow, PvpScoutStore } = require('../features/pvp-scouting/PvpScoutStore.js');
-const { ScoutRosterStore } = require('../features/pvp-scouting/ScoutRosterStore.js');
 
 const OWNER = '291142291073269761';
 const ID = '1350059044102078494';
@@ -222,26 +219,4 @@ test('settings search autocomplete returns newest 25 report IDs in a single resp
     await manager.autocomplete({ createdTimestamp: Date.now(), options: { getFocused: () => '' }, respond: async value => responses.push(value) });
     assert.equal(responses.length, 1); assert.equal(responses[0].length, 25);
     assert.equal(responses[0][0].value, ID);
-});
-
-for (const [label, Store, table, column] of [
-    ['report', PvpScoutStore, 'pvp_scout_messages', 'staff_overrides_json'],
-    ['roster', ScoutRosterStore, 'guild_members', 'global_name']
-]) test(`fresh scout ${label} schema contains the current columns without completed upgrade queries`, async () => {
-    const statements = [];
-    const store = new Store({ db: { async query(sql) { statements.push(sql); return [[]]; } } });
-    await Promise.all([store.ensureSchema(), store.ensureSchema()]);
-    const create = statements.find(sql => new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`, 'u').test(sql.replace(/`/gu, '')));
-    assert.ok(create, `${table} must still be created for fresh installations`);
-    assert.match(create, new RegExp(`\\b${column}\\b`, 'u'));
-    assert.ok(statements.every(sql => /^\s*CREATE TABLE IF NOT EXISTS\b/u.test(sql)),
-        'fresh schema creation must not issue completed SHOW COLUMNS or ALTER TABLE upgrades');
-    const setupSql = fs.readFileSync(path.join(__dirname, '../sql/create_pvp_scout_tables.sql'), 'utf8');
-    const normalizeSql = sql => sql.trim().replace(/\s+/gu, ' ');
-    const definitions = [...setupSql.matchAll(/CREATE TABLE IF NOT EXISTS[\s\S]*?;/gu)].map(match => normalizeSql(match[0]));
-    assert.ok(statements.every(sql => definitions.includes(normalizeSql(sql))), 'runtime table definitions must match database setup');
-    assert.equal(statements.length, label === 'report' ? 9 : 3);
-    const queries = statements.length;
-    await store.ensureSchema();
-    assert.equal(statements.length, queries, 'schema work is shared and completed only once');
 });

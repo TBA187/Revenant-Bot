@@ -10,7 +10,7 @@ description: Architecture, storage behavior, command options, button routing, re
 - `commands/dungeon_recruitment.js` registers `/forlorn`, `/victini`, `/meloetta`, `/hoopa`, `/xmas_dungeon`, and `/dungeon_reminders`.
 - `events/dungeonRecruitmentReminder.js` forwards member messages to command modules with `handleMessageCreate`.
 - `data/dungeon_runs.json` is the durable local store for active dungeon runs. It is the only dungeon persistence backend.
-- `config.json` contains `dungeonChannelID` and `dungeonRoleID`; reminder changes use the configured Admin and Officer role IDs.
+- `config.json` contains `dungeonChannelID` and `dungeonRoleID`; the bot owner and members with the configured Admin or Officer roles can manage reminders.
 
 ## Invariants
 

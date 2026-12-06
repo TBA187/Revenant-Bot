@@ -16,7 +16,7 @@ description: Architecture, permissions, media handling, draft sessions, message 
 
 ## Invariants
 
-- Builder previews are private, owner-bound, and recheck the user's current configured staff role on every control. Publish or edit only after the user confirms.
+- Builder previews are private and owner-bound. Every control rechecks access through the configured bot owner or the user's current staff roles. Publish or edit only after the user confirms.
 - Preserve stable `send_message:` custom IDs, component ownership, acknowledgement behavior, and cleanup of failed or expired sessions.
 - Keep message and embed limits, URL validation, attachment size checks, embed media uploads, and restoration of unrelated attachments intact.
 - The context menu may edit only messages authored by this bot and must honor `blockedEditBotMsgChannels`. Audit messages honor `ignoredLogChannels` and `logChannelID`.

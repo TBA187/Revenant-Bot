@@ -90,3 +90,14 @@ test('closing the scouting pool is idempotent and refuses later queries and borr
     await assert.rejects(scoutingDb.getConnection(), { code: 'BOT_SHUTTING_DOWN' });
     assert.equal(scoutingDb.calls, callsBeforeClose);
 });
+
+test('JSON-only startup cannot query MySQL even with scouting credentials present', async () => {
+    const { createDatabaseConnection, pools } = databaseFixture();
+    const db = createDatabaseConnection({ env: { ...scoutEnv, STORAGE_MODE: 'json' } });
+    assert.equal(db.hasRequiredConfig, false);
+    assert.equal(await db.initPromise, false);
+    await assert.rejects(db.query('SELECT 1'), { code: 'DATABASE_UNAVAILABLE' });
+    await assert.rejects(db.getConnection(), { code: 'DATABASE_UNAVAILABLE' });
+    assert.equal(pools[0].calls, 0);
+    await db.end();
+});

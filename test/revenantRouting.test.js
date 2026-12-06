@@ -165,6 +165,19 @@ test('an unexpected command error uses the generic interaction fallback', async 
     assert.equal(replies[0].flags, MessageFlags.Ephemeral);
     assert.equal(JSON.stringify(logs).includes(secret), false);
 });
+test('source controls route to the scout manager and user menus route to their command', async () => {
+    const calls = [];
+    const sourceManager = { async handleInteraction(interaction) { calls.push(interaction.customId); return true; } };
+    const settings = { async handleSelect(interaction) { calls.push(interaction.customId); return true; } };
+    const handler = createInteractionHandler({ lifecycle: { stopping: false }, commandConfig: {},
+        commandMap: new Map([['scout-review', { sourceManager }], ['scout-settings', settings]]) });
+    const base = { isAutocomplete: () => false, isChatInputCommand: () => false, isButton: () => false,
+        isStringSelectMenu: () => false, isModalSubmit: () => false };
+    await handler({ ...base, customId: 'scout-sources:edit:owner:token:silver', isButton: () => true });
+    await handler({ ...base, customId: 'scout-settings:member:owner', isUserSelectMenu: () => true });
+    assert.deepEqual(calls, ['scout-sources:edit:owner:token:silver', 'scout-settings:member:owner']);
+});
+
 test('scout staff interactions use Silver unless they explicitly target Gold', async () => {
     const { interactionServer, staffServer } = require('../features/pvp-scouting/ScoutStaffServers.js');
     const implicit = { options: { getString: () => null }, customId: 'scout-review:queue' };

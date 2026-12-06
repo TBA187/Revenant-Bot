@@ -1,6 +1,8 @@
 // Staff settings to manage all public scout reports as well as the friendly and guild-member lists.
 'use strict';
 
+const { isBotOwner } = require('../utils/botOwner.js');
+
 const { randomBytes } = require('node:crypto');
 const {
     ActionRowBuilder,
@@ -60,6 +62,7 @@ class ScoutSettings {
     }
 
     isStaff(interaction) {
+        if (isBotOwner(interaction, this.config)) return true;
         const roles = interaction.member?.roles;
         const cache = roles?.cache;
         if (cache?.has) return cache.has(this.adminRoleID) || cache.has(this.officerRoleID);

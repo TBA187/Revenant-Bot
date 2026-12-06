@@ -1,6 +1,8 @@
 // Staff tools for checking uncertain imports and correcting saved scout details.
 'use strict';
 
+const { isBotOwner } = require('../utils/botOwner.js');
+
 const { sameValue } = require('../features/pvp-scouting/ScoutChanges.js');
 
 const {
@@ -240,7 +242,7 @@ class ScoutReview {
 
     isStaff(interaction) {
         // Check permissions again on button and modal actions, not just when the command is opened.
-        if (this.ownerID && String(interaction.user?.id) === this.ownerID) return true;
+        if (isBotOwner(interaction, this.config) || (this.ownerID && String(interaction.user?.id) === this.ownerID)) return true;
         const roles = interaction.member?.roles?.cache;
         return Boolean(roles?.some(role => this.allowedRoles.includes(String(role.id))));
     }

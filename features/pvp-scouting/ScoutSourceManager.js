@@ -1,6 +1,8 @@
 // Staff menus for attaching, separating and editing scout sources.
 'use strict';
 
+const { isBotOwner } = require('../../utils/botOwner.js');
+
 const { scoutIds } = require('./ScoutChanges.js');
 
 const { randomBytes } = require('node:crypto');
@@ -22,6 +24,7 @@ const idFrom = text => String(text || '').trim().match(/^(?:https:\/\/discord\.c
 
 class ScoutSourceManager {
     constructor(config) {
+        this.config = config;
         this.store = config.pvpScoutStore; this.client = config.client; this.ingestor = config.pvpScoutIngestor;
         this.server = config.scoutServer || 'silver';
         this.admin = new ScoutSourceAdminStore(this.store); this.reports = new ScoutReportAdminStore(this.store);
@@ -30,7 +33,8 @@ class ScoutSourceManager {
     }
 
     isStaff(interaction) {
-        return this.ownerID && String(interaction.user.id) === this.ownerID
+        return isBotOwner(interaction, this.config)
+            || (this.ownerID && String(interaction.user.id) === this.ownerID)
             || Boolean(interaction.member?.roles?.cache?.some(role => this.roles.includes(String(role.id))))
             || Array.isArray(interaction.member?.roles) && interaction.member.roles.some(role => this.roles.includes(String(role)));
     }

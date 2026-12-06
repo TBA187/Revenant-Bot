@@ -1,5 +1,7 @@
 'use strict';
 
+const { isBotOwner } = require('../../utils/botOwner.js');
+
 function hasAllowedRole(member, allowedRoles) {
     const includes = id => allowedRoles instanceof Set ? allowedRoles.has(id) : allowedRoles.includes(id);
     const roles = member?.roles;
@@ -12,4 +14,8 @@ function currentMember(interaction) {
     return interaction.guild?.members?.cache?.get(interaction.user.id) || interaction.member;
 }
 
-module.exports = { hasAllowedRole, currentMember };
+function hasStaffAccess(interaction, config, allowedRoles) {
+    return isBotOwner(interaction, config) || hasAllowedRole(currentMember(interaction), allowedRoles);
+}
+
+module.exports = { hasStaffAccess };

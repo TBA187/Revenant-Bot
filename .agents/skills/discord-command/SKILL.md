@@ -30,7 +30,7 @@ module.exports = Example;
 
 - `config` is built in `app/createBotApplication.js`. Reuse injected stores, IDs, `db`, `onCooldown`, and `shutdownSignal`; do not open database connections inside commands.
 - `data` can be a single builder or an array of builders. Every definition is registered and mapped to its command.
-- Use `canUseGuildSettings` for the established Revenant member/staff access rule where appropriate. Repeat authorization checks in button, select, and modal handlers.
+- Use `canUseGuildSettings` for the established Revenant member/staff access rule where appropriate. Role-gated commands also accept `isBotOwner` from `utils/botOwner.js`. Repeat authorization checks in button, select, and modal handlers and keep private controls bound to their session owner.
 
 ## Components and interactions
 

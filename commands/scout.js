@@ -290,12 +290,20 @@ function crossRatingDescription(results, includeLatest = false) {
         .filter(Boolean).join('\n\n');
 }
 
+function scoutGuildLabel(root) {
+    if (root.guild_origin === 'crow_control') return 'Crow Control';
+    if (root.guild_origin === 'revenant') return 'Revenant';
+    return '';
+}
+
 function historyTeamBlock({ root, team, notes = '', credits = '' }, cross = false) {
     const time = new Date(root.created_at).getTime();
     let date = Number.isFinite(time) ? `<t:${Math.floor(time / 1000)}:F>` : 'Unknown date';
     const rating = savedPvpRating(root);
     if (rating !== null) date += ` — PvP Rating: **${rating}**`;
     if (cross) date = `${SERVERS[reportServer(root)].markup} ${date}`;
+    const guild = scoutGuildLabel(root);
+    if (guild) date += ` · ${guild}`;
     const full = `${date}\n${team}\n${notes ? `${notes}\n` : ''}${credits}`;
     if (full.length <= 4096) return full;
     // One team cannot span descriptions. Keep its source links available when
@@ -420,7 +428,7 @@ function buildScoutEmbed(root, sources, index, total, authorNames = null, identi
         .setColor(SERVERS[mode === 'cross' ? reportServer(root) : mode].color)
         .setTitle(`${SERVERS[mode === 'cross' ? reportServer(root) : mode].markup} PvP Scout Report — ${ignLabel}${rating !== null ? ` (${rating})` : ''}`)
         .setDescription(description || '*No readable scout notes were saved.*')
-        .setFooter({ text: `Report ID: ${root.message_id} • Scout ${index + 1} of ${total}${needsReview ? ' • Needs review' : ''}` });
+        .setFooter({ text: `Report ID: ${root.message_id} • Scout ${index + 1} of ${total}${scoutGuildLabel(root) ? ` • ${scoutGuildLabel(root)}` : ''}${needsReview ? ' • Needs review' : ''}` });
     if (sourceFields.length) embed.addFields(...sourceFields);
     const image = bestImage(orderedSources);
     embed.addFields({ name: 'Screenshot', value: image?.url ? '\u2002' : '*No screenshots attached*', inline: false });
@@ -684,7 +692,7 @@ class Scout {
         const alternatives = ['gold', 'silver'].filter(key => this.server !== 'cross' && key !== this.server)
             .map(key => `- **${counts[key]}** scout report${counts[key] === 1 ? ' was' : 's were'} found in the ${SERVERS[key].markup} **${SERVERS[key].label} Server**.`);
         const embed = new EmbedBuilder().setColor(server.color).setTitle(`${server.markup} PvP Scout Report — ${label}`)
-            .setDescription(`There are no reported scout reports for **${label}** in ${this.server === 'cross' ? 'the Silver Server' : `the ${server.markup} **${server.label} Server**`}.`
+            .setDescription(`There are no reported scout reports for **${label}** in ${this.server === 'cross' ? 'both Servers' : `the ${server.markup} **${server.label} Server**`}.`
                 + (alternatives.length ? `\n\n${alternatives.join('\n')}` : ''))
             .setFooter({ text: `PvP Scout Report — ${label}` }).setTimestamp();
         session.view ||= session.search ? 'search' : 'teams';
@@ -1502,8 +1510,8 @@ class Scout {
         const destination = 'silver';
         const archive = this.registry?.get(destination) || (destination === this.server && this.server !== 'cross'
             ? { store: this.store, channelId: this.channelId, ingestor: this.ingestor } : null);
-        if (!archive || destination !== 'silver') {
-            await interaction.editReply('Revenant can only submit scout reports to the Silver Server.');
+        if (!archive?.channelId || !archive?.ingestor || this.config.scoutingEnabled === false) {
+            await interaction.editReply('Silver scout submissions are unavailable right now.');
             return true;
         }
         const ratingText = interaction.fields.getTextInputValue('rating').trim();

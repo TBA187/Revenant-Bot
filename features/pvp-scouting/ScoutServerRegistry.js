@@ -3,6 +3,7 @@
 
 const path = require('node:path');
 const { PvpScoutStore } = require('./PvpScoutStore.js');
+const { publishedScoutDatabase } = require('./ScoutDatabase.js');
 const { PvpScoutIngestor } = require('./PvpScoutIngestor.js');
 
 class ScoutServerRegistry {
@@ -10,34 +11,51 @@ class ScoutServerRegistry {
         const config = options.config || {};
         const channels = { gold: '', silver: config.pvpScoutingChannelID || config.pvpScoutingSilverChannelID };
         const learningChannelIds = Object.values(channels).filter(Boolean).map(String);
+        const dataPath = options.dataPath || path.join(__dirname, '../../data');
         this.byServer = new Map();
         this.byChannel = new Map();
         const Store = options.Store || PvpScoutStore;
         const Ingestor = options.Ingestor || PvpScoutIngestor;
         for (const server of ['gold', 'silver']) {
             const channelId = String(channels[server] || '');
-            const searchAllServer = server === 'gold';
-            const store = new Store({ db: options.db, channelId, server, searchAllServer,
+            const store = server === 'silver' ? new Store({ db: options.db, channelId, server, guildId: config.guildId,
                 rosterStore: options.rosterStore, auditLogger: options.auditLogger, learningChannelIds,
                 onLearningChanged: () => this.invalidateLearning(),
-                autocompleteCachePath: path.join(options.dataPath || path.join(__dirname, '../../data'),
-                    server === 'gold' ? 'scout-autocomplete-cache.json' : 'scout-autocomplete-silver-cache.json') });
+                onDataChanged: () => this.invalidatePublished(server) }) : null;
             const ingestor = channelId ? new Ingestor({ client: options.client, store, server, channelId,
                 rosterStore: options.rosterStore, guildId: config.guildId,
                 diagnostics: options.diagnostics, officerChannelId: config.officerChannelID }) : null;
-            const context = Object.freeze({ server, label: server === 'gold' ? 'Gold' : 'Silver', channelId, store, ingestor, readOnly: searchAllServer });
+            const context = Object.freeze({ server, label: server === 'gold' ? 'Gold' : 'Silver', channelId, store, ingestor, readOnly: server === 'gold' });
             this.byServer.set(server, context);
             if (channelId) {
-                if (this.byChannel.has(channelId)) throw new Error('Gold and Silver scouting must use different channels.');
                 this.byChannel.set(channelId, context);
             }
         }
+        this.addPublishedSearch(Store, options.db, dataPath, config.guildId);
+        this.byServer.set('gold', this.published[0]);
     }
 
     get(server = 'silver') { return this.byServer.get(String(server).toLowerCase()) || null; }
     forChannel(channelId) { return this.byChannel.get(String(channelId || '')) || null; }
     contexts() { return [...this.byServer.values()].filter(context => context.channelId); }
-    searchContexts() { return [...this.byServer.values()]; }
+    searchContexts() { return this.published; }
+
+    addPublishedSearch(Store, db, dataPath, guildId) {
+        const ownChannel = this.get('silver').channelId;
+        const published = publishedScoutDatabase(db);
+        this.published = ['gold', 'silver'].map(server => {
+            const channelId = this.get(server).channelId;
+            const store = new Store({ db: published, channelId, server, searchAllServer: true,
+                reportOrigin: row => row.channel_id === ownChannel || (guildId && row.guild_id === String(guildId))
+                    ? 'revenant' : 'crow_control',
+                autocompleteCachePath: path.join(dataPath, `scout-shared-${server}-cache.json`) });
+            return Object.freeze({ server, label: this.get(server).label, channelId, store, ingestor: null, readOnly: true });
+        });
+    }
+
+    invalidatePublished(server) {
+        this.published?.find(context => context.server === server)?.store.invalidateAutocompleteCache?.();
+    }
 
     invalidateLearning() {
         for (const context of this.byServer.values()) {
@@ -47,8 +65,6 @@ class ScoutServerRegistry {
     }
 
     async warmAutocomplete() {
-        // Finish shared DDL once before both archives begin their own queries.
-        for (const context of this.searchContexts()) await context.store.ensureSchema();
         return Promise.all(this.searchContexts().map(context => context.store.autocomplete('', context.channelId)));
     }
 

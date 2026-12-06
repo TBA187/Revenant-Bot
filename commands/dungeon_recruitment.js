@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { readJsonObject, writeJsonIfChanged } = require('../utils/jsonFile.js');
 const { findRecentBotMessage } = require('../utils/discordMessageHistory.js');
+const { isBotOwner } = require('../utils/botOwner.js');
 const { privateFeedback } = require('../utils/interactionFeedback.js');
 const { parseRelativeDuration, addRelativeDuration } = require('../utils/durations.js');
 
@@ -157,6 +158,7 @@ function getDungeonDisplayName(runOrDungeon) {
 class DungeonRecruitment {
     constructor(config) {
         this.name = 'dungeon_recruitment';
+        this.config = config;
         this.client = config.client;
         this.onCooldown = config.onCooldown;
         this.activeRuns = new Map();
@@ -665,6 +667,7 @@ class DungeonRecruitment {
     }
 
     hasReminderPermission(interaction) {
+        if (isBotOwner(interaction, this.config)) return true;
         const allowedRoles = [this.adminRoleID, this.officerRoleID].filter(Boolean);
         return interaction.member?.roles?.cache?.some(role => allowedRoles.includes(role.id)) ?? false;
     }

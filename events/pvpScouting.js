@@ -4,12 +4,15 @@
 const { canArchiveMessage } = require('../features/pvp-scouting/PvpScoutIngestor.js');
 
 function scoutingContext(message, config) {
+    const guildId = message?.guildId || message?.guild?.id || message?.channel?.guildId;
+    if (config.guildId && guildId && String(guildId) !== String(config.guildId)) return null;
     const channelId = message?.channelId || message?.channel?.id;
     return config.scoutServers?.forChannel(channelId) || null;
 }
 
 module.exports = {
     register(client, config) {
+        if (config.scoutingEnabled === false) return;
         client.on('messageCreate', async message => {
             const context = scoutingContext(message, config);
             if (!context || !canArchiveMessage(message, client.user?.id)) return;
@@ -41,7 +44,7 @@ module.exports = {
         });
 
         client.on('messageDeleteBulk', async (messages, channel) => {
-            const context = scoutingContext({ channelId: channel?.id || messages.first()?.channelId }, config);
+            const context = scoutingContext({ channel, channelId: channel?.id || messages.first()?.channelId }, config);
             if (!context) return;
             try {
                 await context.ingestor?.handleDeleteBulk(messages.values());

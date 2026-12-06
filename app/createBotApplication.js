@@ -1,9 +1,11 @@
 'use strict';
 
 const path = require('node:path');
-const { Client, GatewayIntentBits, Partials } = require('discord.js');
+const { Client, GatewayIntentBits, Options, Partials } = require('discord.js');
 const { ScoutServerRegistry } = require('../features/pvp-scouting/ScoutServerRegistry.js');
 const { ScoutRosterStore } = require('../features/pvp-scouting/ScoutRosterStore.js');
+const { createDiscordTransport } = require('../utils/discordTransport.js');
+const { createCallbackRecovery } = require('../utils/interactionCallbackRecovery.js');
 const { ScoutAuditLogger } = require('../features/pvp-scouting/ScoutAuditLogger.js');
 const { CommandCooldowns } = require('./CommandCooldowns.js');
 const { BotApplication } = require('./BotApplication.js');
@@ -28,13 +30,16 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         pvpScoutingGoldChannelID: '',
         pvpScoutingSilverChannelID: String(appConfig.pvpScoutingChannelID || '')
     };
+    const discordTransport = createDiscordTransport();
     const client = new Client({
         intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages,
             GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMessageReactions],
-        partials: [Partials.GuildMember, Partials.User, Partials.Message, Partials.Reaction]
+        partials: [Partials.GuildMember, Partials.User, Partials.Message, Partials.Reaction],
+        sweepers: { ...Options.DefaultSweeperSettings, messages: { interval: 3600, lifetime: 6 * 3600 } },
+        rest: { makeRequest: createCallbackRecovery(discordTransport.makeRequest) }
     });
     const cooldowns = new CommandCooldowns();
-    const scoutRosterStore = new ScoutRosterStore({ db: scoutDb, guildMemberRoleID: config.guildMemberRoleID });
+    const scoutRosterStore = new ScoutRosterStore({ db: scoutDb, guildId: config.guildId, guildMemberRoleID: config.guildMemberRoleID });
     const scoutAuditLogger = new ScoutAuditLogger({ client, guildId: config.guildId,
         channelId: config.logChannelID, officerChannelId: config.officerChannelID, ownerId: config.ownerID });
     const scoutServers = new ScoutServerRegistry({ client, db: scoutDb, config, rosterStore: scoutRosterStore,
@@ -48,6 +53,7 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         scoutServers,
         scoutArchiveRegistry: scoutServers,
         scoutRosterStore,
+        scoutingEnabled: scoutDb.hasRequiredConfig,
         guildMemberStore: scoutRosterStore,
         pvpScoutStore: silver.store,
         pvpScoutIngestor: silver.ingestor,
@@ -56,7 +62,7 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
     };
 
     return new BotApplication({ appConfig: config, runtimeLogging, processObject, rootPath, scoutDb, lifecycle,
-        token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger });
+        token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger, discordTransport });
 }
 
 module.exports = { createBotApplication };
