@@ -13,6 +13,11 @@ function createInteractionHandler({ lifecycle, commandMap, commandConfig, consol
                 if (typeof command?.handleAutocomplete === 'function') await command.handleAutocomplete(interaction);
                 return;
             }
+            if (interaction.isMessageContextMenuCommand?.()) {
+                const command = commandMap.get(interaction.commandName);
+                if (command) await command.execute(interaction);
+                return;
+            }
             if (interaction.isChatInputCommand()) {
                 const command = commandMap.get(interaction.commandName);
                 if (command) await command.execute(interaction);
