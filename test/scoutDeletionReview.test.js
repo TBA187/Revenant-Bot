@@ -382,7 +382,7 @@ test('a follow-up alert names its report and each decided panel has no decision 
         deletion: { message_id: ID, report_id: ROOT, status, restore_status: 'not_required', deleted_by_id: OFFICER, decided_by_id: OFFICER, images: [] } });
     const pending = deletionPayload(context('pending'), { server: 'silver' }), info = pending.embeds[0].toJSON();
     assert.match(info.description, new RegExp(`\\*\\*Deleted by:\\*\\* <@${OFFICER}> \\(moderator\\)`, 'u'));
-    assert.match(info.description, /\*\*Server:\*\* 🥈 Silver/u);
+    assert.match(info.description, /\*\*Server:\*\* <:silver:1579295177812742176> Silver/u);
     assert.match(info.description, new RegExp(`Scout Report ID:\\*\\* \`${ROOT}\`\\n\\*\\*Scout Message ID:\\*\\* \`${ID}\``, 'u'));
     assert.match(info.description, /follow-up to the report for \*\*TestOpponent\*\*/u);
     assert.match(pending.embeds[1].toJSON().footer.text, new RegExp(`Scout Message ID: ${ID}$`, 'u'));

@@ -21,7 +21,7 @@ const {
 const { canonicalIgn, cleanIgn, isClearlyOffTopicText, normalizeIgn } = require('../features/pvp-scouting/PvpScoutParser.js');
 const { matchSpeciesHeading, nameKey, recognizedTerms } = require('../features/pvp-scouting/PokemonTeamParser.js');
 const { authorDisplays } = require('../features/pvp-scouting/ScoutAuthorDisplay.js');
-const { downloadImageAttachment, refreshImageAttachments, reuseFreshImageAttachments,
+const { SCREENSHOT_DELETED, downloadImageAttachment, refreshImageAttachments, reuseFreshImageAttachments,
     imageAttachment, uniqueImageAttachments: uniqueImages, sameImageUrl, urlIsFresh } = require('../features/pvp-scouting/ScoutImageUrls.js');
 const { partitionReportSources, reportSourceDetails, reportTeam, sameAuthor, teamDisplayText } = require('../features/pvp-scouting/ScoutReportSources.js');
 const { mergeTeamLines, teamMergeNotice } = require('../features/pvp-scouting/ScoutTeamMerge.js');
@@ -53,6 +53,7 @@ const TEAM_NOTES_MAX = 300;
 const RESULT_CACHE_MS = 15_000;
 const RESULT_CACHE_SIZE = 25;
 const AUTOCOMPLETE_REPLY_BY_MS = 2500;
+const NO_HIDDEN_IGNS = new Set();
 const teamSearchIndexCache = new WeakMap();
 
 async function autocompleteWithinDeadline(lookup, waitMs, fallback) {
@@ -120,6 +121,23 @@ function sourceTeamDetails(source, ign, root = source) {
 function reportedTitle(count, noun, ign) {
     if (count === 1) return `Latest Reported ${noun} — ${ign}`;
     return `${count ? `Last ${count}` : 'No'} Reported ${noun}s — ${ign}`;
+}
+
+// `deleted` screenshots are gone from Discord (from `deletedMessages` messages); `failed` ones may load later.
+function screenshotNotices({ attached, deleted, deletedMessages, failed }) {
+    const count = (number, noun) => `${number} ${noun}${number === 1 ? '' : 's'}`;
+    const notices = [];
+    if (deleted) {
+        const subject = attached || failed ? count(deleted, 'screenshot') : deleted === 1 ? 'This screenshot' : 'These screenshots';
+        const source = deleted === 1 ? 'its original Discord message was'
+            : `their original Discord ${deletedMessages === 1 ? 'message was' : 'messages were'}`;
+        notices.push(`${subject} can no longer be shown because ${source} deleted.`);
+    }
+    if (failed) {
+        notices.push(attached || deleted ? `${count(failed, 'screenshot')} could not be attached. Please try again later.`
+            : 'Could not attach these screenshots right now. Please try again.');
+    }
+    return notices;
 }
 
 // The report's notes as one small line under its team. Their own line breaks become separators, and long notes are
@@ -494,7 +512,24 @@ class Scout {
         return this.viewFor(server);
     }
 
+    // Normalized IGNs of this guild's current Guild Members. Lookups in this guild hide reports about them.
+    async hiddenIgns() {
+        if (!this.rosterStore?.currentMemberIgns || !this.guildId) return NO_HIDDEN_IGNS;
+        try {
+            return await this.rosterStore.currentMemberIgns(this.guildId);
+        } catch (error) {
+            console.warn(`[REVENANT LOG] Could not read the current member list for /scout: ${error.message}`);
+            return this.rosterStore.cachedCurrentMemberIgns?.(this.guildId) || NO_HIDDEN_IGNS;
+        }
+    }
+
+    async isHiddenIgn(ign) {
+        const key = normalizeIgn(ign);
+        return Boolean(key) && (await this.hiddenIgns()).has(key);
+    }
+
     async reportCounts(ign, loadedResults = null) {
+        if (await this.isHiddenIgn(ign)) return { gold: 0, silver: 0 };
         if (this.server === 'cross' && loadedResults) {
             return { gold: loadedResults.filter(item => reportServer(item.root) === 'gold').length,
                 silver: loadedResults.filter(item => reportServer(item.root) === 'silver').length };
@@ -556,6 +591,8 @@ class Scout {
 
     async loadResults(ign) {
         const key = ign === null ? '*' : normalizeIgn(ign);
+        const hidden = await this.hiddenIgns();
+        if (hidden.has(key)) return [];
         const revision = this.store.dataRevision || 0;
         const now = Date.now();
         for (const [name, entry] of this.resultCache) {
@@ -576,7 +613,8 @@ class Scout {
                 if (!byRoot.has(rootId)) byRoot.set(rootId, []);
                 byRoot.get(rootId).push(source);
             }
-            const results = roots.map(root => ({ root, sources: byRoot.get(String(root.message_id)) || [root] }));
+            const results = roots.filter(root => !hidden.has(normalizeIgn(root.opponent_ign)))
+                .map(root => ({ root, sources: byRoot.get(String(root.message_id)) || [root] }));
             // Keep page reads brief, and never retain a snapshot that predates
             // a report edit, review, deletion or grouping change.
             if ((this.store.dataRevision || 0) === revision) {
@@ -599,6 +637,7 @@ class Scout {
         const allContexts = this.registry?.searchContexts?.() || this.registry?.contexts() || [{ server: this.server, channelId: this.channelId, store: this.store }];
         const contexts = allContexts
             .filter(context => mode === 'cross' || context.server === mode);
+        const hidden = this.rosterStore?.cachedCurrentMemberIgns?.(this.guildId) || NO_HIDDEN_IGNS;
         const suggestions = contexts.flatMap(context => {
             const oppositeServer = context.server === 'gold' ? 'silver' : 'gold';
             const oppositeContext = allContexts.find(candidate => candidate.server === oppositeServer);
@@ -610,6 +649,7 @@ class Scout {
                     oppositeCount: oppositeContext?.store.cachedAutocompleteReportCount?.(name, oppositeContext.channelId),
                     oppositeLatest: oppositeContext?.store.cachedAutocompleteLatestScout?.(name, oppositeContext.channelId) }));
         })
+            .filter(suggestion => !hidden.has(normalizeIgn(suggestion.name)))
             .sort((a, b) => (Date.parse(b.latest) || 0) - (Date.parse(a.latest) || 0)
                 || normalizeIgn(a.name).localeCompare(normalizeIgn(b.name)) || a.server.localeCompare(b.server));
         if (mode !== 'cross') return suggestions.slice(0, 25);
@@ -626,8 +666,10 @@ class Scout {
         if (exact.length) return canonicalIgn(exact[0].root.opponent_ign);
         const contexts = (this.registry?.searchContexts?.() || this.registry?.contexts() || [{ store: this.store, channelId: this.channelId, server: this.server }])
             .filter(context => this.server === 'cross' || context.server === this.server);
-        const suggestions = await Promise.all(contexts.map(context => context.store.autocomplete?.(ign, context.channelId, true) || []));
-        const names = new Map(suggestions.flat().filter(name => normalizeIgn(name).startsWith(normalizeIgn(ign)))
+        const [hidden, ...suggestions] = await Promise.all([this.hiddenIgns(),
+            ...contexts.map(context => context.store.autocomplete?.(ign, context.channelId, true) || [])]);
+        const names = new Map(suggestions.flat()
+            .filter(name => normalizeIgn(name).startsWith(normalizeIgn(ign)) && !hidden.has(normalizeIgn(name)))
             .map(name => [normalizeIgn(name), canonicalIgn(name)]));
         if (names.size > 1) {
             const error = new Error('That shortened IGN matches multiple opponents. Enter the full IGN or choose a recent opponent.');
@@ -687,12 +729,13 @@ class Scout {
     }
 
     async emptyPayload(ign, userId, results, session, token) {
-        const counts = await this.reportCounts(ign, results);
+        const [counts, hidden] = await Promise.all([this.reportCounts(ign, results), this.isHiddenIgn(ign)]);
         const label = safeText(ign, 64), server = SERVERS[this.server];
-        const alternatives = ['gold', 'silver'].filter(key => this.server !== 'cross' && key !== this.server)
+        const alternatives = ['gold', 'silver'].filter(key => !hidden && this.server !== 'cross' && key !== this.server)
             .map(key => `- **${counts[key]}** scout report${counts[key] === 1 ? ' was' : 's were'} found in the ${SERVERS[key].markup} **${SERVERS[key].label} Server**.`);
         const embed = new EmbedBuilder().setColor(server.color).setTitle(`${server.markup} PvP Scout Report — ${label}`)
-            .setDescription(`There are no reported scout reports for **${label}** in ${this.server === 'cross' ? 'both Servers' : `the ${server.markup} **${server.label} Server**`}.`
+            .setDescription((hidden ? `**${label}** is a current Revenant member. Scout reports about current members are not shown in this server.`
+                : `There are no reported scout reports for **${label}** in ${this.server === 'cross' ? 'both Servers' : `the ${server.markup} **${server.label} Server**`}.`)
                 + (alternatives.length ? `\n\n${alternatives.join('\n')}` : ''))
             .setFooter({ text: `PvP Scout Report — ${label}` }).setTimestamp();
         session.view ||= session.search ? 'search' : 'teams';
@@ -920,6 +963,7 @@ class Scout {
         const maxBytes = Number.isFinite(Number(uploadLimit)) && Number(uploadLimit) > 0
             ? Number(uploadLimit) : 10 * 1024 * 1024;
         const downloaded = new Array(images.length);
+        const deletedSources = [];
         let nextIndex = 0;
         // Limit simultaneous downloads, and retain the newest-first order.
         await Promise.all(Array.from({ length: Math.min(3, images.length) }, async () => {
@@ -928,17 +972,19 @@ class Scout {
                 try {
                     downloaded[index] = await downloadImageAttachment(images[index], maxBytes);
                 } catch (error) {
-                    console.warn(`[REVENANT LOG] Could not attach scout screenshot from message ${images[index].sourceId}: ${error.message}`);
+                    if (error.code === SCREENSHOT_DELETED) deletedSources.push(images[index].sourceId);
+                    else console.warn(`[REVENANT LOG] Could not attach scout screenshot from message ${images[index].sourceId}: ${error.message}`);
                 }
             }
         }));
         const files = downloaded.filter(Boolean);
+        const notices = screenshotNotices({ attached: files.length, deleted: deletedSources.length,
+            deletedMessages: new Set(deletedSources).size, failed: images.length - files.length - deletedSources.length });
         if (!files.length) return {
-            content: 'Could not attach these screenshots right now. Please try again.',
+            content: notices.join('\n'),
             embeds: [], components: [], allowedMentions: { parse: [] }
         };
-        const missing = images.length - files.length;
-        const detail = missing ? `\n-# ${missing} screenshot${missing === 1 ? '' : 's'} could not be attached. Please try again later.` : '';
+        const detail = notices.map(notice => `\n-# ${notice}`).join('');
         return {
             content: `### ${reportedTitle(files.length, 'Screenshot', safeText(ign, 64))}${detail}`,
             files, embeds: [], components: [], allowedMentions: { parse: [] }
@@ -1114,8 +1160,8 @@ class Scout {
         // Opening a modal must not wait on MySQL. Refresh suggestions for the next opening.
         setImmediate(() => {
             const contexts = this.registry?.searchContexts?.() || this.registry?.contexts() || [];
-            void Promise.all(contexts.filter(context => this.server === 'cross' || context.server === this.server)
-                .map(context => context.store.autocomplete('', context.channelId)))
+            void Promise.all([this.hiddenIgns(), ...contexts.filter(context => this.server === 'cross' || context.server === this.server)
+                .map(context => context.store.autocomplete('', context.channelId))])
                 .catch(error => console.warn(`[REVENANT LOG] Could not refresh scout search suggestions: ${error.message}`));
         });
         return modal;
@@ -1348,8 +1394,8 @@ class Scout {
             // Finish the acknowledgement before starting queries or cache-file
             // writes, so background work cannot delay the pending reply.
             setImmediate(() => {
-                void Promise.resolve().then(() => Promise.all(contexts.map(context =>
-                    context.store.refreshAutocomplete(term, context.channelId))))
+                void Promise.resolve().then(() => Promise.all([this.hiddenIgns(), ...contexts.map(context =>
+                    context.store.refreshAutocomplete(term, context.channelId))]))
                     .catch(error => console.warn(`[REVENANT LOG] /scout autocomplete cache refresh failed: ${error.message}`));
             });
         } catch (error) {

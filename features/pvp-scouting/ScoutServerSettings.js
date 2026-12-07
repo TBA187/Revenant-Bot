@@ -4,9 +4,13 @@ const { isBotOwner } = require('../../utils/botOwner.js');
 
 const { PermissionFlagsBits } = require('discord.js');
 
+// The Gold and Silver emojis are this bot's application emojis, copied from the Crow Control guild's emojis.
+// Text that cannot show custom emojis, such as autocomplete suggestions, uses 🥇 and 🥈.
 const SERVERS = Object.freeze({
-    gold: Object.freeze({ label: 'Gold', emoji: '🥇', markup: '🥇', color: 0xc9a227 }),
-    silver: Object.freeze({ label: 'Silver', emoji: '🥈', markup: '🥈', color: 0x9fc1ff }),
+    gold: Object.freeze({ label: 'Gold', emoji: { id: '1579295176122302494', name: 'gold' },
+        markup: '<:gold:1579295176122302494>', color: 0xc9a227 }),
+    silver: Object.freeze({ label: 'Silver', emoji: { id: '1579295177812742176', name: 'silver' },
+        markup: '<:silver:1579295177812742176>', color: 0x9fc1ff }),
     cross: Object.freeze({ label: 'Cross Server', emoji: '🔀', markup: '🔀', color: 0x7c5cfc })
 });
 

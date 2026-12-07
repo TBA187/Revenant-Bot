@@ -27,10 +27,10 @@ File logs under `data/logs/` rotate at 4 MiB per active file and retain up to th
 
 ## Commands
 
-- `/scout` searches Silver by default. Silver includes published reports from both guilds. Gold and Cross Server are also available. Reports display their Discord guild of origin. Revenant ingests reports only from its Silver channel.
+- `/scout` searches Silver by default. Silver includes published reports from both guilds. Gold and Cross Server are also available. Reports display their Discord guild of origin. Revenant ingests reports only from its Silver channel. Reports about players who currently hold the Guild Member role in this server are not shown by `/scout`; `/scout-stats` still counts them.
 - `/scout-review` lets staff review uncertain reports from the Silver channel.
 - `/scout-settings` lets staff manage scout lists and Silver reports.
-- `/scout-stats` shows scout statistics.
+- `/scout-stats` shows scout statistics for both servers together (Total) or for Crow Control or Revenant alone. The Contributors page can list all contributors, tagged CC or RVNT, or only one server's contributors.
 - `/randompvp` looks up sets for up to six Pokémon. Use autocomplete or enter names separated by commas or spaces. Results are private to the command user.
 
 Random PvP cards use Pokémon and item emojis uploaded to the Revenant application when matching names are available. The command still displays readable names if an emoji is missing.
