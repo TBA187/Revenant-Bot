@@ -33,6 +33,7 @@ Revenant ingests PvP scouting messages from one configured Silver channel. It ar
 - Scouting reads and writes only through the shared `SCOUT_DB_*` pool. The shared tables hold reports from both guilds. Revenant scopes updates to its configured Silver channel and roster operations to its guild. Keep this pool exclusive to scouting.
 - Preserve database retry and shutdown behavior, the shared OCR worker queue, image download limits, and refreshed attachment handling. Native image processing loads in the OCR helper. Revenant uses a 128 MiB memory budget for recycling and a 20-second OCR idle timeout. Check `scripts/trim-ocr-assets.js` when changing Tesseract versions.
 - Crow Control owns the scouting schema. Keep readers and writers compatible with the existing tables. Do not delete or reset live database or ignored runtime recovery data as routine cleanup.
+- Scouting times are UTC, like the Discord timestamps stored beside them. The MySQL session clock follows the database server's local time zone, so scouting SQL uses `UTC_TIMESTAMP(3)`, never `CURRENT_TIMESTAMP` or `NOW()`, and every insert sets the `datetime` columns that would otherwise take their `current_timestamp(3)` default. `test/scoutUtcClock.test.js` checks both.
 
 ## Change guidance
 
