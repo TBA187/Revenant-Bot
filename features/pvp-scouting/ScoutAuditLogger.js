@@ -229,7 +229,9 @@ class ScoutAuditLogger {
         if (saved.status === 'recovered') {
             return this.queuePayload(() => recoveryPayload(saved, this.logoPath), 'bot recovery log', saved.replyTo);
         }
-        return this.queuePayload(() => diagnosticPayload(saved, this.ownerId, this.logoPath), 'bot diagnostic log');
+        // mentionOwner: false posts the alert without tagging anyone.
+        const ownerId = saved.mentionOwner === false ? '' : this.ownerId;
+        return this.queuePayload(() => diagnosticPayload(saved, ownerId, this.logoPath), 'bot diagnostic log');
     }
 
     queuePayload(build, label, replyTo) {

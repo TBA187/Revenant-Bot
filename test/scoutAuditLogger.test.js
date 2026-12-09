@@ -412,3 +412,16 @@ test('all member edit attempts share the configured scout log queue', async () =
     assert.deepEqual(sent.map(p => p.embeds[0].toJSON().color), [0xED4245, 0x57F287]);
     assert.ok(sent.every(p => p.allowedMentions.parse.length === 0));
 });
+
+test('a diagnostic posted with mentionOwner: false tags no one, even with an owner configured', async () => {
+    const sent = [], channel = { guildId: 'guild', async send(payload) { sent.push(payload); } };
+    const logger = new ScoutAuditLogger({ guildId: 'guild', channelId: 'log', ownerId: 'owner',
+        client: { channels: { cache: new Map([['log', channel]]) } } });
+    logger.diagnostic({ level: 'warn', component: 'PvP scouting', message: 'Could not read screenshot "@everyone.png"', mentionOwner: false });
+    logger.diagnostic({ level: 'warn', component: 'PvP scouting', message: 'Tagged warning' });
+    await logger.flush();
+    assert.equal(sent[0].content, undefined);
+    assert.deepEqual(sent[0].allowedMentions, { parse: [], users: [] });
+    assert.equal(sent[0].embeds[0].toJSON().title, '⚠️ Bot Warning');
+    assert.equal(sent[1].content, '<@owner>');
+});

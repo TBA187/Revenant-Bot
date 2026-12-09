@@ -27,7 +27,10 @@ class ScoutServerRegistry {
                 onDataChanged: () => this.invalidatePublished(server) }) : null;
             const ingestor = channelId ? new Ingestor({ client: options.client, store, server, channelId,
                 rosterStore: options.rosterStore, guildId: config.guildId,
-                diagnostics: options.diagnostics, officerChannelId: config.logChannelID }) : null;
+                diagnostics: options.diagnostics, officerChannelId: config.logChannelID,
+                // Revenant keeps its console warnings local; scouting failures also go to its log channel, untagged.
+                failureAlert: options.auditLogger ? event => options.auditLogger.diagnostic({ ...event, mentionOwner: false }) : null })
+                : null;
             const context = Object.freeze({ server, label: server === 'gold' ? 'Gold' : 'Silver', channelId, store, ingestor, readOnly: server === 'gold' });
             this.byServer.set(server, context);
             if (channelId) {
