@@ -12,7 +12,7 @@ Revenant is a Node.js Discord bot for Pokémon Revolution Online. Its features i
 
 1. Install dependencies with `npm ci`.
 2. Copy `.env.example` to `.env` and set `TOKEN` and `CLIENT_ID`.
-3. Set `guildId`, role IDs, and channel IDs in `config.json`. `pvpScoutingChannelID` must be the single Silver scouting channel. Welcome destinations use the `welcome*ChannelID` fields; dungeon recruitment uses `dungeonChannelID` and `dungeonRoleID`. `logChannelID` receives scout audit logs, staff review alerts, and message-builder audit entries; without it, those are skipped. Leave IDs as strings.
+3. Set `guildId`, role IDs, and channel IDs in `config.json`. `pvpScoutingChannelID` must be the single Silver scouting channel. Welcome destinations use the `welcome*ChannelID` fields; dungeon recruitment uses `dungeonChannelID` and `dungeonRoleID`. `logChannelID` receives scout audit logs, staff review alerts, and message-builder audit entries; without it, those are skipped. `scoutLanguages` lists the languages scouts write in, primary first (`["es", "en"]`): both are read, the first decides when an English and a Spanish word name different things, and `/scout` shows known scout remarks in the first language. Leave IDs as strings.
 4. Enable the Server Members and Message Content gateway intents for the Revenant application under **Bot → Privileged Gateway Intents** in the [Discord Developer Portal](https://discord.com/developers/applications). Server Members supports welcome messages and roster tracking. Message Content supports scouting text and screenshots.
 5. Set `STORAGE_MODE=json` to run with local dungeon storage and scouting disabled. To enable scouting, copy Crow Control’s MySQL connection details into `SCOUT_DB_*` and set `STORAGE_MODE=auto`. The bots use the existing scouting tables. Set `revenantScoutingChannelID` in Crow Control to Revenant’s Silver scouting channel ID to enable shared lookup and moderation there.
 6. Start the bot with `npm start`.
@@ -45,3 +45,9 @@ Random PvP cards use Pokémon and item emojis uploaded to the Revenant applicati
 - `config.json` contains the guild, role, welcome, dungeon, audit, and Silver scouting channel IDs, plus the blocked/ignored channel lists for message editing and logs. Set `tbaUserID` to the owner's Discord user ID to grant access to every command in the configured guild.
 - `.env` contains bot credentials, `SCOUT_DB_*` for the shared scouting database, and its `STORAGE_MODE`.
 - `features/random-pvp/randomPvpSets.json` contains the Random PvP set catalog.
+
+## Attribution
+
+The bundled Pokémon species data is derived from [Pokémon Showdown's Pokédex](https://github.com/smogon/pokemon-showdown/blob/a5df8274e85b0889bf2a9b3422a08b39732374fc/data/pokedex.ts). Its [license notice](features/pvp-scouting/POKEMON_SHOWDOWN_LICENSE.txt) is included in the repository.
+
+The Spanish move, item, ability and nature names and the Pokémon learnsets are derived from [PokéAPI's data](https://github.com/PokeAPI/pokeapi/tree/5787c890a4d0650e4c624bf1d17e5e7286b4500c/data/v2/csv) (BSD-3-Clause). Its [license notice](features/pvp-scouting/POKEAPI_LICENSE.txt) is included in the repository.

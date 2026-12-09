@@ -10,6 +10,7 @@
   "guildMemberRoleID": "1413655832188682350",
   "logChannelID": "1579255847152783501",
   "pvpScoutingChannelID": "1577683672327524442",
+  "scoutLanguages": ["es", "en"],
   "ignoredLogChannels": [],
   "blockedEditBotMsgChannels": [],
   "dungeonChannelID": "1415317246275747860",

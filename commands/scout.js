@@ -24,6 +24,7 @@ const { authorDisplays } = require('../features/pvp-scouting/ScoutAuthorDisplay.
 const { SCREENSHOT_DELETED, downloadImageAttachment, refreshImageAttachments, reuseFreshImageAttachments,
     imageAttachment, uniqueImageAttachments: uniqueImages, sameImageUrl, urlIsFresh } = require('../features/pvp-scouting/ScoutImageUrls.js');
 const { partitionReportSources, reportSourceDetails, reportTeam, sameAuthor, teamDisplayText } = require('../features/pvp-scouting/ScoutReportSources.js');
+const { localizeNote, localizeTeamText } = require('../features/pvp-scouting/ScoutRemarkLanguage.js');
 const { mergeTeamLines, teamMergeNotice } = require('../features/pvp-scouting/ScoutTeamMerge.js');
 const { isButtonLoading } = require('../utils/interactionLoading.js');
 const { scoutPayload, withGoToTop, withScoutLoading } = require('../features/pvp-scouting/ScoutPresentation.js');
@@ -162,8 +163,10 @@ function historyData(results) {
             }
         }
         const merged = reportTeam(root, sources);
-        if (merged.teamText) teams.push({ root, sources: visibleSources, rawTeam: merged.teamText, notes: teamNotesLine(notes),
-            team: [boldTeamNames(merged.teamText), ...merged.unassigned, teamMergeNotice(merged)].filter(Boolean).join('\n') });
+        if (merged.teamText) teams.push({ root, sources: visibleSources, rawTeam: merged.teamText,
+            notes: teamNotesLine(notes.map(note => localizeNote(note))),
+            team: [boldTeamNames(localizeTeamText(merged.teamText)), ...merged.unassigned.map(line => localizeTeamText(line)),
+                teamMergeNotice(merged)].filter(Boolean).join('\n') });
     }
     teams.sort((a, b) => (new Date(b.root.created_at).getTime() || 0) - (new Date(a.root.created_at).getTime() || 0)
         || String(b.root.message_id).localeCompare(String(a.root.message_id), 'en', { numeric: true }));
@@ -406,9 +409,10 @@ function buildScoutEmbed(root, sources, index, total, authorNames = null, identi
         }
     }
     const merged = mergeTeamLines(teamParts);
-    const allNotes = [...new Set([...noteParts, ...laterNotes, ...merged.unassigned])];
+    const allNotes = [...new Set([...noteParts, ...laterNotes].map(note => localizeNote(note))
+        .concat(merged.unassigned.map(line => localizeTeamText(line))))];
     const body = [
-        merged.teamText ? `**Pokémon Team**\n${boldTeamNames(merged.teamText)}` : null,
+        merged.teamText ? `**Pokémon Team**\n${boldTeamNames(localizeTeamText(merged.teamText))}` : null,
         teamMergeNotice(merged),
         allNotes.length ? `**Additional Notes**\n${allNotes.join('\n')}` : null
     ].filter(Boolean).join('\n\n');
@@ -1125,7 +1129,7 @@ class Scout {
     searchModal(session, token) {
         const ign = new TextInputBuilder().setCustomId('ign').setStyle(TextInputStyle.Short)
             .setRequired(false).setMaxLength(32)
-            .setPlaceholder('Enter a players IGN from Pokémon Revoluion Online');
+            .setPlaceholder('Enter a player’s IGN from Pokémon Revolution Online');
         if (session.ign) ign.setValue(canonicalIgn(session.ign).slice(0, 32));
         const input = new TextInputBuilder().setCustomId('pokemon').setStyle(TextInputStyle.Short)
             .setRequired(false).setMinLength(2).setMaxLength(80).setPlaceholder('Example: Charizard, Mega Charizard X, Rotom-Wash');
@@ -1254,10 +1258,10 @@ class Scout {
         }
         const rawIgnText = interaction.fields.getTextInputValue('ign').trim();
         const pokemonText = interaction.fields.getTextInputValue('pokemon').trim();
-        let detailText = '', selected = '';
-        // Older open modals may not contain the new optional fields yet.
-        if (interaction.fields.fields?.has?.('details') || !interaction.fields.fields) detailText = interaction.fields.getTextInputValue('details')?.trim() || '';
-        if (interaction.fields.fields?.has?.('recent_ign') || !interaction.fields.fields) selected = interaction.fields.getStringSelectValues?.('recent_ign', false)?.[0] || '';
+        const detailText = interaction.fields.getTextInputValue('details')?.trim() || '';
+        // The recent-opponent menu is in the modal only when there are recent opponents to choose from.
+        const selected = interaction.fields.fields?.has?.('recent_ign') === false ? ''
+            : interaction.fields.getStringSelectValues?.('recent_ign')?.[0] || '';
         const selectedIgn = session.searchChoices?.get(selected) || '';
         // The current IGN is prefilled as a default. A recent opponent choice
         // should replace that default, while a different typed IGN takes priority.
@@ -1500,11 +1504,11 @@ class Scout {
             .setTitle(lockedIgn ? `Scout: ${lockedIgn}` : 'Add Scout Report');
         if (!lockedIgn) {
             const name = new TextInputBuilder().setCustomId('ign').setStyle(TextInputStyle.Short)
-                .setRequired(true).setMinLength(2).setMaxLength(32).setPlaceholder('Enter opponents in-game name');
+                .setRequired(true).setMinLength(2).setMaxLength(32).setPlaceholder('Enter the opponent’s in-game name');
             modal.addLabelComponents(new LabelBuilder().setLabel('IGN (In-Game Name)').setTextInputComponent(name));
         }
         const rating = new TextInputBuilder().setCustomId('rating').setStyle(TextInputStyle.Short)
-            .setRequired(false).setMaxLength(5).setPlaceholder('Opponents PvP Rating');
+            .setRequired(false).setMaxLength(5).setPlaceholder('Opponent’s PvP rating');
         const team = new TextInputBuilder().setCustomId('team').setStyle(TextInputStyle.Paragraph)
             .setRequired(true).setMaxLength(4000)
             .setPlaceholder('Landorus, Sash: Explosion\nTorkoal: Stealth Rock\nVictini: V-create');
