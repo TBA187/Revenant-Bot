@@ -12,6 +12,7 @@ const { ScoutMessageFeedback, feedbackOutcome } = require('./ScoutMessageFeedbac
 const { contentHash, discordMessageId, overSixAlertKey, scoutVersion } = require('./PvpScoutStore.js');
 const { reportTeam: shownReportTeam } = require('./ScoutReportSources.js');
 const { withForwardedContent } = require('./ScoutForwardedMessages.js');
+const { handoffCanHelp } = require('./ScoutOcrHandoffRequests.js');
 const { runtimeActivity } = require('../../utils/runtimeActivity.js');
 const { stripBotLogPrefix } = require('../../utils/logFormat.js');
 const { ScoutDeletionReview } = require('./ScoutDeletionReview.js');
@@ -95,14 +96,22 @@ function discordSourceUrl(message) {
     return `https://discord.com/channels/${guildId}/${message.channelId}/${message.id}`;
 }
 
-// The warning for a screenshot that could not be read. A bot that mirrors warnings to Discord also alerts staff with it.
-function screenshotFailureWarning(logPrefix, message, attachment, error) {
+// The OCR result saved for a screenshot that CC-Bot is still reading.
+function waitingForHandoff(attachment, helperName) {
+    return { attachmentId: String(attachment.id || attachment.name || 'image'), name: attachment.name || 'scout-image',
+        url: attachment.url, text: null, lines: [], teamLayoutStatus: 'uncertain',
+        error: `Waiting for ${helperName || 'CC-Bot'} to read it.`, teamLayoutReason: 'Image could not be confidently inspected.' };
+}
+
+// The warning for a screenshot that could not be read. Revenant also posts it untagged to its log channel (failureAlert).
+function screenshotFailureWarning(logPrefix, message, attachment, error, helperName = null) {
     const name = String(attachment?.name || 'image').replace(/\s+/gu, ' ').slice(0, 100);
     const cause = String(error || 'Image could not be processed.').trim();
     // The kernel ends the OCR helper first when the host runs out of memory (preferOomKill).
     const memory = /\bexited \(SIGKILL\)/u.test(cause) ? ' SIGKILL usually means the host ran out of memory.' : '';
     return `${logPrefix} Could not read screenshot "${name}" of scout message ${message.id} (${discordSourceUrl(message)}): `
-        + `${cause}${memory} The message was saved without the screenshot's text.`;
+        + `${cause}${memory} The message was saved without the screenshot's text`
+        + (helperName ? `; ${helperName} will try to read it.` : '.');
 }
 
 function messageTimestamp(value) {
@@ -399,8 +408,15 @@ class PvpScoutIngestor {
         this.catchupFailureRevision = 0;
         this.failureCount = 0;
         this.diagnostics = options.diagnostics || null;
-        // Posts a failure warning to Discord for a bot that does not mirror its console warnings there.
+        // Posts scouting failure warnings to Revenant's log channel, untagged. Revenant does not mirror its other console
+        // warnings to Discord.
         this.failureAlert = options.failureAlert || null;
+        // Screenshots Revenant's OCR cannot read go to CC-Bot (ScoutOcrHandoffRequests), which returns the text.
+        this.ocrHandoff = options.ocrHandoff || null;
+        this.ocrHandoffPollMs = options.ocrHandoffPollMs || 30_000;
+        this.ocrHandoffTimer = null;
+        this.ocrHandoffRun = null;
+        this.ocrHandoffProblem = { text: '', at: 0 };
         this.feedback = options.feedback || new ScoutMessageFeedback({ client: this.client, store: this.store,
             channelId: this.channelId, stopped: () => this.stopped,
             diagnostics: this.diagnostics,
@@ -427,13 +443,109 @@ class PvpScoutIngestor {
         return this.deletionReview;
     }
 
-    reportScreenshotFailure(message, attachment, error) {
-        const warning = screenshotFailureWarning(this.logPrefix, message, attachment, error);
+    reportScreenshotFailure(message, attachment, error, helperName = null) {
+        this.warnAndAlert(screenshotFailureWarning(this.logPrefix, message, attachment, error, helperName), message.id);
+    }
+
+    warnAndAlert(warning, messageId) {
         console.warn(warning);
         if (!this.failureAlert) return;
-        Promise.resolve().then(() => this.failureAlert({ level: 'warn', component: 'PvP scouting', messageId: String(message.id),
+        Promise.resolve().then(() => this.failureAlert({ level: 'warn', component: 'PvP scouting', messageId: String(messageId),
             message: escapeMarkdown(stripBotLogPrefix(warning)).slice(0, 3500), timestamp: new Date().toISOString() }))
             .catch(alertError => console.warn(`${this.logPrefix} Could not post a screenshot warning: ${alertError.message}`));
+    }
+
+    // Problems reaching the handoff table are logged once every ten minutes, not for every screenshot or check.
+    noteOcrHandoffProblem(error) {
+        const missing = error?.code === 'ER_NO_SUCH_TABLE' || /doesn't exist|no such table/iu.test(String(error?.message));
+        const text = missing ? `the pvp_scout_ocr_handoffs table does not exist yet. CC-Bot creates it when it starts.`
+            : String(error?.message || error);
+        const now = Date.now();
+        if (text === this.ocrHandoffProblem.text && now - this.ocrHandoffProblem.at < 10 * 60_000) return;
+        this.ocrHandoffProblem = { text, at: now };
+        console.warn(`${this.logPrefix} Screenshot handoff unavailable: ${text}`);
+    }
+
+    // Queues a screenshot Revenant could not read for CC-Bot. Returns CC-Bot's name when it was queued.
+    async requestOcrHandoff(message, attachment, error, opponentIgn, memberContext) {
+        if (!this.ocrHandoff || this.stopped || !handoffCanHelp(error)) return null;
+        try {
+            await this.ocrHandoff.request({ message: { id: message.id, url: discordSourceUrl(message) },
+                attachment: { id: attachment.id, name: attachment.name, url: attachment.url }, error, opponentIgn, memberContext });
+            return this.ocrHandoff.helperName || 'CC-Bot';
+        } catch (requestError) {
+            this.noteOcrHandoffProblem(requestError);
+            return null;
+        }
+    }
+
+    startOcrHandoffPolling() {
+        if (!this.ocrHandoff || this.ocrHandoffTimer || this.stopped) return;
+        this.ocrHandoffTimer = setInterval(() => { void this.applyOcrHandoffs(); }, this.ocrHandoffPollMs);
+        this.ocrHandoffTimer.unref?.();
+        void this.applyOcrHandoffs();
+    }
+
+    // Saves messages again with the text CC-Bot read from their screenshots.
+    applyOcrHandoffs() {
+        if (!this.ocrHandoff || this.stopped) return Promise.resolve();
+        if (this.ocrHandoffRun) return this.ocrHandoffRun;
+        this.ocrHandoffRun = (async () => {
+            try {
+                const byMessage = new Map();
+                for (const job of await this.ocrHandoff.finished()) {
+                    byMessage.set(String(job.message_id), [...byMessage.get(String(job.message_id)) || [], job]);
+                }
+                for (const jobs of byMessage.values()) {
+                    if (this.stopped) return;
+                    await this.applyOcrHandoff(jobs);
+                }
+            } catch (error) {
+                if (error?.code !== 'BOT_SHUTTING_DOWN' && !this.stopped) this.noteOcrHandoffProblem(error);
+            } finally {
+                this.ocrHandoffRun = null;
+            }
+        })();
+        return this.ocrHandoffRun;
+    }
+
+    // Saves one message again with every screenshot CC-Bot read for it.
+    async applyOcrHandoff(jobs) {
+        const helper = this.ocrHandoff.helperName || 'CC-Bot';
+        const label = job => `screenshot "${String(job.attachment_name || 'image').replace(/\s+/gu, ' ').slice(0, 100)}" `
+            + `of scout message ${job.message_id}`;
+        for (const job of jobs.filter(item => item.status === 'failed')) {
+            this.warnAndAlert(`${this.logPrefix} ${helper} could not read ${label(job)} either `
+                + `(${job.source_url || 'no link'}): ${job.error || 'unknown error'}. The message keeps no text from it.`, job.message_id);
+            await this.ocrHandoff.markApplied(job, 'failed');
+        }
+        const read = jobs.filter(item => item.status === 'done');
+        if (!read.length) return null;
+        let message;
+        try {
+            message = await (await this.getChannel()).messages.fetch(String(read[0].message_id));
+        } catch (error) {
+            // Discord's Unknown Message: the scout message was deleted.
+            if (error?.code !== 10008) throw error;
+            for (const job of read) {
+                console.log(`${this.logPrefix} ${helper} read ${label(job)}, but the message was deleted.`);
+                await this.ocrHandoff.markApplied(job, 'message_deleted');
+            }
+            return null;
+        }
+        const saved = await this.enqueueMessage(message, async () => {
+            const row = await this.saveMessage(message, { regroup: true, deferReview: true });
+            if (row) await this.rebuildGroups();
+            return row;
+        });
+        for (const job of read) await this.ocrHandoff.markApplied(job, saved ? 'applied' : 'skipped');
+        if (!saved) return null;
+        for (const job of read) console.log(`${this.logPrefix} ${helper} read ${label(job)}; the report was updated with its text.`);
+        await this.feedback.observeMessage(message);
+        await this.notifyOverSix(saved).catch(error => {
+            console.warn(`${this.logPrefix} Over-six alert failed for ${saved.message_id}: ${error.message}`);
+        });
+        return saved;
     }
 
     get logPrefix() {
@@ -495,6 +607,7 @@ class PvpScoutIngestor {
                 console.log(`${this.logPrefix} Archive ready: ${archivedMessages} messages, ${updatedRecords} updated (${((Date.now() - refreshStartedAt) / 1000).toFixed(1)}s).`);
                 this.failureCount = 0;
                 this.startCatchup();
+                this.startOcrHandoffPolling();
                 return;
             } catch (error) {
                 finishActivity();
@@ -513,6 +626,9 @@ class PvpScoutIngestor {
         await this.queue.catch(() => {});
         if (this.feedback.stop) await this.feedback.stop();
         else await this.feedback.drain();
+        if (this.ocrHandoffTimer) clearInterval(this.ocrHandoffTimer);
+        this.ocrHandoffTimer = null;
+        await this.ocrHandoffRun?.catch(() => {});
         await this.ocr.close?.();
         this.started = false;
     }
@@ -569,8 +685,17 @@ class PvpScoutIngestor {
         }) || Promise.resolve({ memberNames: [], authorNames: [] });
         const memberContext = await memberContextPromise;
         const ocrResults = [];
+        // Text CC-Bot already read for this message's screenshots replaces another local attempt.
+        const handedOver = this.ocrHandoff && imageAttachments.length
+            ? await this.ocrHandoff.results(message.id).catch(error => {
+                this.noteOcrHandoffProblem(error);
+                return new Map();
+            }) : new Map();
         for (const attachment of imageAttachments) {
-            const result = await this.ocr.analyzeAttachment(
+            const handed = handedOver.get(String(attachment.id));
+            // A screenshot CC-Bot is still reading is not read here again; its text arrives with CC-Bot's result.
+            const result = handed?.status === 'waiting' ? waitingForHandoff(attachment, this.ocrHandoff.helperName)
+                : handed?.result || await this.ocr.analyzeAttachment(
                 attachment,
                 message.id,
                 firstTextCandidate?.ign || null,
@@ -599,7 +724,11 @@ class PvpScoutIngestor {
                 teamLayoutReason: result.teamLayoutReason || null,
                 error: result.error || null
             });
-            if (result.error && !this.stopped) this.reportScreenshotFailure(message, attachment, result.error);
+            if (result.error && !handed && !this.stopped) {
+                const helperName = await this.requestOcrHandoff(message, attachment, result.error,
+                    firstTextCandidate?.ign || null, memberContext);
+                this.reportScreenshotFailure(message, attachment, result.error, helperName);
+            }
         }
 
         const [knownIgnEvidence, reviewLearning] = await reviewEvidencePromise;

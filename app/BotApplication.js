@@ -69,6 +69,7 @@ class BotApplication {
     async onReady() {
         if (this.lifecycle.stopping) return;
         console.log(`[REVENANT LOG] Logged in as ${this.client.user.tag}`);
+        this.runtimeHealth?.start();
         void this.discordTransport?.startWarmup?.();
         this.client.user.setPresence({ status: 'online', activities: [{ name: 'Revenant', type: ActivityType.Watching }] });
         if (this.scoutDb?.hasRequiredConfig) {
@@ -87,6 +88,7 @@ class BotApplication {
                 .map(command => Promise.resolve().then(() => command.stop?.()));
             const cleanup = [
                 ...commandStops,
+                Promise.resolve().then(() => this.runtimeHealth?.stop()),
                 this.scoutServers.stop(),
                 this.scoutAuditLogger.flush(),
                 this.client.destroy(),

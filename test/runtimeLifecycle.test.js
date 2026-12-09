@@ -15,7 +15,7 @@ function applicationFixture({ databaseConfigured = false } = {}) {
     const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'revenant-runtime-'));
     const client = new EventEmitter();
     const processObject = new EventEmitter();
-    const calls = { login: [], destroy: 0, scoutingDatabaseEnd: 0, scoutStarts: 0, scoutStops: 0, auditFlushes: 0, logStops: 0, presence: [] };
+    const calls = { login: [], destroy: 0, scoutingDatabaseEnd: 0, scoutStarts: 0, scoutStops: 0, auditFlushes: 0, logStops: 0, healthStarts: 0, healthStops: 0, presence: [] };
     client.user = { tag: 'Revenant Test Bot', setPresence: value => calls.presence.push(value) };
     client.login = async token => { calls.login.push(token); return 'connected'; };
     client.destroy = () => { calls.destroy++; };
@@ -34,6 +34,7 @@ function applicationFixture({ databaseConfigured = false } = {}) {
         rootPath: path.resolve(__dirname, '..'), token: 'test-token', clientId: 'test-client', client,
         commandConfig, commandMap: new Map(), scoutServers,
         scoutAuditLogger: { async flush() { calls.auditFlushes++; } },
+        runtimeHealth: { start() { calls.healthStarts++; }, stop() { calls.healthStops++; } },
         lifecycle, scoutDb
     });
     return { app, calls, client, lifecycle, processObject, cleanup: () => fs.rmSync(tempDirectory, { recursive: true, force: true }) };
@@ -54,6 +55,7 @@ test('bot bootstrap starts with only scouting storage and shuts down idempotentl
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.calls.presence.length, 1);
     assert.equal(f.calls.scoutStarts, 0);
+    assert.equal(f.calls.healthStarts, 1, 'memory monitoring starts once Discord is ready');
 
     const firstShutdown = f.app.shutdown('unit test');
     assert.equal(f.app.shutdown('duplicate request'), firstShutdown);
@@ -64,6 +66,7 @@ test('bot bootstrap starts with only scouting storage and shuts down idempotentl
     assert.equal(f.calls.scoutStops, 1);
     assert.equal(f.calls.auditFlushes, 1);
     assert.equal(f.calls.logStops, 1);
+    assert.equal(f.calls.healthStops, 1);
     assert.equal(f.processObject.listenerCount('SIGINT'), 0);
     assert.equal(f.processObject.listenerCount('SIGTERM'), 0);
 });

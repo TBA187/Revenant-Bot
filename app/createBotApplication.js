@@ -7,6 +7,8 @@ const { ScoutRosterStore } = require('../features/pvp-scouting/ScoutRosterStore.
 const { createDiscordTransport } = require('../utils/discordTransport.js');
 const { createCallbackRecovery } = require('../utils/interactionCallbackRecovery.js');
 const { ScoutAuditLogger } = require('../features/pvp-scouting/ScoutAuditLogger.js');
+const { RuntimeHealth } = require('../utils/runtimeHealth.js');
+const { sharedOcrWorkerPool } = require('../utils/runtimeMemoryOcr.js');
 const { CommandCooldowns } = require('./CommandCooldowns.js');
 const { BotApplication } = require('./BotApplication.js');
 
@@ -40,6 +42,8 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         rest: { makeRequest: createCallbackRecovery(discordTransport.makeRequest) }
     });
     const cooldowns = new CommandCooldowns();
+    // Memory warnings, recoveries and periodic summaries go to the console and log file only.
+    const runtimeHealth = dependencies.runtimeHealth ?? new RuntimeHealth({ client, ocrSnapshot: () => sharedOcrWorkerPool.healthSnapshot() });
     const scoutRosterStore = new ScoutRosterStore({ db: scoutDb, guildId: config.guildId, guildMemberRoleID: config.guildMemberRoleID });
     const scoutAuditLogger = new ScoutAuditLogger({ client, guildId: config.guildId,
         channelId: config.logChannelID, officerChannelId: config.logChannelID, ownerId: config.ownerID });
@@ -62,7 +66,7 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
     };
 
     return new BotApplication({ appConfig: config, runtimeLogging, processObject, rootPath, scoutDb, lifecycle,
-        token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger, discordTransport });
+        token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger, discordTransport, runtimeHealth });
 }
 
 module.exports = { createBotApplication };

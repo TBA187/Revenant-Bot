@@ -25,6 +25,8 @@ FPS.ms installs dependencies with `npm install` on start. Deploy the project fil
 
 File logs under `data/logs/` rotate at 4 MiB per active file and retain up to three months, with a 12 MiB total cleanup target. The FPS.ms console continues to show the bot’s current output.
 
+Memory warnings (80% and 90% of the host's limit), recoveries and a summary 15 minutes after start and every 6 hours appear in the console and log files only. A scout screenshot that Revenant's OCR cannot read, for example because the host ran out of memory, is logged and posted to `logChannelID` without tagging anyone. Crow Control's bot then reads it and Revenant updates the report with its text. This needs Crow Control's bot to have started once with `revenantScoutingChannelID` set, which creates the `pvp_scout_ocr_handoffs` table.
+
 ## Commands
 
 - `/scout` searches Silver by default. Silver includes published reports from both guilds. Gold and Cross Server are also available. Reports display their Discord guild of origin. Revenant ingests reports only from its Silver channel. Reports about players who currently hold the Guild Member role in this server are not shown by `/scout`; `/scout-stats` still counts them.

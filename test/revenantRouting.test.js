@@ -284,7 +284,7 @@ test('/scout denies unauthorized users before opening a response', async () => {
     assert.deepEqual(deferred, []);
 });
 
-test('Revenant posts scouting failure warnings to its log channel without tagging anyone', async () => {
+test('Revenant posts scouting failure warnings to its log channel untagged and hands unread screenshots to CC-Bot', async () => {
     const posted = [];
     const scoutServers = new ScoutServerRegistry({
         config: { pvpScoutingChannelID: 'silver-intake', guildId: 'guild', logChannelID: 'log' },
@@ -294,4 +294,7 @@ test('Revenant posts scouting failure warnings to its log channel without taggin
     });
     await scoutServers.get('silver').ingestor.options.failureAlert({ level: 'warn', component: 'PvP scouting', message: 'Could not read screenshot' });
     assert.deepEqual(posted, [{ level: 'warn', component: 'PvP scouting', message: 'Could not read screenshot', mentionOwner: false }]);
+    const handoff = scoutServers.get('silver').ingestor.options.ocrHandoff;
+    assert.equal(handoff.helperName, 'CC-Bot');
+    assert.equal(handoff.channelId, 'silver-intake');
 });
