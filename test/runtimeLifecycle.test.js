@@ -14,8 +14,8 @@ const { OcrWorkerPool, ocrWorkerPoolFor } = require('../utils/runtimeMemoryOcr.j
 function applicationFixture({ databaseConfigured = false } = {}) {
     const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'revenant-runtime-'));
     const client = new EventEmitter();
-    const processObject = new EventEmitter();
-    const calls = { login: [], destroy: 0, scoutingDatabaseEnd: 0, scoutStarts: 0, scoutStops: 0, auditFlushes: 0, logStops: 0, healthStarts: 0, healthStops: 0, presence: [] };
+    const calls = { exits: [], login: [], destroy: 0, scoutingDatabaseEnd: 0, scoutStarts: 0, scoutStops: 0, auditFlushes: 0, logStops: 0, healthStarts: 0, healthStops: 0, presence: [] };
+    const processObject = Object.assign(new EventEmitter(), { exit: code => calls.exits.push(code) });
     client.user = { tag: 'Revenant Test Bot', setPresence: value => calls.presence.push(value) };
     client.login = async token => { calls.login.push(token); return 'connected'; };
     client.destroy = () => { calls.destroy++; };
@@ -27,7 +27,7 @@ function applicationFixture({ databaseConfigured = false } = {}) {
         async start() { calls.scoutStarts++; },
         async stop() { calls.scoutStops++; }
     };
-    const commandConfig = { client, guildId: '', pvpScoutStore: null, pvpScoutIngestor: null,
+    const commandConfig = { client, shutdownSignal: lifecycle.signal, guildId: '', pvpScoutStore: null, pvpScoutIngestor: null,
         scoutServer: 'silver', dungeonRunsFile: path.join(tempDirectory, 'dungeon_runs.json') };
     const app = new BotApplication({
         appConfig: { guildId: '' }, runtimeLogging: { stop() { calls.logStops++; } }, processObject,
@@ -35,6 +35,7 @@ function applicationFixture({ databaseConfigured = false } = {}) {
         commandConfig, commandMap: new Map(), scoutServers,
         scoutAuditLogger: { async flush() { calls.auditFlushes++; } },
         runtimeHealth: { start() { calls.healthStarts++; }, stop() { calls.healthStops++; } },
+        crashRestart: { previousError: null },
         lifecycle, scoutDb
     });
     return { app, calls, client, lifecycle, processObject, cleanup: () => fs.rmSync(tempDirectory, { recursive: true, force: true }) };
@@ -67,8 +68,14 @@ test('bot bootstrap starts with only scouting storage and shuts down idempotentl
     assert.equal(f.calls.auditFlushes, 1);
     assert.equal(f.calls.logStops, 1);
     assert.equal(f.calls.healthStops, 1);
+    assert.deepEqual(f.calls.exits, [0]);
     assert.equal(f.processObject.listenerCount('SIGINT'), 0);
     assert.equal(f.processObject.listenerCount('SIGTERM'), 0);
+    assert.equal(f.processObject.listenerCount('unhandledRejection'), 0);
+    assert.equal(f.client.listenerCount(Events.ShardReconnecting), 0);
+    assert.equal(f.client.listenerCount(Events.ShardReady), 0);
+    assert.equal(f.client.listenerCount(Events.ShardResume), 0);
+    assert.equal(f.client.listenerCount(Events.ShardError), 0);
 });
 
 test('ready starts scout ingestion only when the shared scouting database is configured', async t => {
@@ -154,4 +161,176 @@ test('OCR recycles at the Revenant memory budget even if the host limit is large
     assert.equal(await pool.memoryPressure(), true);
     container = null;
     assert.equal(await pool.memoryPressure(), true);
+});
+
+test('CommandRegistration retries failed guild command registration with backoff and cancels on abort', async () => {
+    const { CommandRegistration } = require('../utils/commandRegistration.js');
+    const logs = [];
+    const errors = [];
+    const scheduled = [];
+    const canceled = [];
+    let nextId = 1;
+    let attempts = 0;
+    const controller = new AbortController();
+    const registration = new CommandRegistration({
+        signal: controller.signal,
+        consoleObject: { log: msg => logs.push(msg), error: (...args) => errors.push(args) },
+        schedule: (fn, ms) => {
+            const id = nextId++;
+            scheduled.push({ id, fn, ms, unref() {} });
+            return id;
+        },
+        cancel: id => canceled.push(id),
+        retryMs: 1000,
+        maxRetryMs: 3000,
+        register: async () => {
+            attempts++;
+            if (attempts <= 2) throw new Error('temporary REST outage');
+            return 15;
+        }
+    });
+
+    await registration.start();
+    assert.equal(attempts, 1);
+    assert.equal(errors.length, 1);
+    assert.equal(scheduled[0].ms, 1000);
+
+    await scheduled[0].fn();
+    assert.equal(attempts, 2);
+    assert.equal(errors.length, 2);
+    assert.equal(scheduled[1].ms, 2000);
+
+    await scheduled[1].fn();
+    assert.equal(attempts, 3);
+    assert.equal(registration.complete, true);
+    assert.ok(logs.some(line => line.includes('Registered 15 guild commands.')));
+
+    const abortScheduled = [];
+    const abortCanceled = [];
+    const abortController = new AbortController();
+    const abortRegistration = new CommandRegistration({
+        signal: abortController.signal,
+        consoleObject: { log: () => {}, error: () => {} },
+        schedule: (fn, ms) => {
+            abortScheduled.push({ id: 99, fn, ms });
+            return 99;
+        },
+        cancel: id => abortCanceled.push(id),
+        register: async () => { throw new Error('outage'); }
+    });
+    await abortRegistration.start();
+    assert.equal(abortScheduled.length, 1);
+    abortController.abort();
+    assert.deepEqual(abortCanceled, [99]);
+    assert.equal(abortRegistration.stopped, true);
+});
+
+test('a failed catch-up runs again with growing waits until it succeeds, and raises one alert per cause', async t => {
+    const { PvpScoutIngestor } = require('../features/pvp-scouting/PvpScoutIngestor.js');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const warnings = [];
+    t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'warn', line => warnings.push(line));
+    const store = { ensureSchema: async () => {}, autocomplete: async () => [], refreshAutomaticRecords: async () => 0,
+        listMessagesAfter: async () => [], promoteRootIgn: async () => {}, setRootLinks: async () => {} };
+    const ingestor = new PvpScoutIngestor({ client: new EventEmitter(), store, ocr: {}, channelId: '9',
+        feedback: { restorePending: async () => {}, stop: async () => {} } });
+    const failures = [Object.assign(new Error('connect ETIMEDOUT'), { code: 'ETIMEDOUT' }), new Error('Unknown column'), new Error('Unknown column')];
+    let runs = 0;
+    ingestor.catchUpMessages = async () => {
+        const failure = failures[runs++];
+        if (failure) throw failure;
+        ingestor.catchupReady = true;
+    };
+    const settle = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+    await ingestor.start();
+    await settle();
+    for (const [minutes, expectedRuns] of [[1, 2], [2, 3], [4, 4]]) {
+        t.mock.timers.tick(minutes * 60_000 - 1);
+        await settle();
+        assert.equal(runs, expectedRuns - 1, `waits ${minutes} minute(s)`);
+        t.mock.timers.tick(1);
+        await settle();
+        assert.equal(runs, expectedRuns);
+    }
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /Catch-up paused: Unknown column; retrying automatically\.$/u);
+    t.mock.timers.tick(24 * 60 * 60_000);
+    await settle();
+    assert.equal(runs, 4, 'a completed catch-up does not repeat');
+
+    // A live message that could not be archived leaves a gap for the next catch-up.
+    ingestor.saveMessage = async () => { throw new Error('MySQL is temporarily unavailable'); };
+    await assert.rejects(ingestor.handleCreate({ id: '10', attachments: new Map(), embeds: [] }), /temporarily unavailable/u);
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.equal(runs, 5);
+    ingestor.catchupReady = false;
+    ingestor.retryCatchup();
+    await ingestor.stop();
+    t.mock.timers.tick(24 * 60 * 60_000);
+    await settle();
+    assert.equal(runs, 5, 'no catch-up starts after stop()');
+});
+
+test('PvpScoutIngestor runs non-overlapping catch-up on ShardReady, ignores ShardResume and removes listener on stop', async t => {
+    const { PvpScoutIngestor } = require('../features/pvp-scouting/PvpScoutIngestor.js');
+    t.mock.method(console, 'log', () => {});
+    t.mock.method(console, 'warn', () => {});
+
+    const client = new EventEmitter();
+    const store = {
+        ensureSchema: async () => {},
+        autocomplete: async () => [],
+        refreshAutomaticRecords: async () => 0,
+        listMessagesAfter: async () => [],
+        promoteRootIgn: async () => {},
+        setRootLinks: async () => {}
+    };
+    const ingestor = new PvpScoutIngestor({
+        client,
+        store,
+        ocr: {},
+        channelId: '9',
+        server: 'silver',
+        feedback: { restorePending: async () => {}, stop: async () => {} }
+    });
+    let catchupCalls = 0;
+    let maxConcurrent = 0;
+    let active = 0;
+    let releaseFirst = null;
+    ingestor.catchUpMessages = async () => {
+        catchupCalls++;
+        active++;
+        maxConcurrent = Math.max(maxConcurrent, active);
+        if (catchupCalls === 1) {
+            await new Promise(resolve => { releaseFirst = resolve; });
+        }
+        active--;
+    };
+
+    await ingestor.start();
+    assert.equal(catchupCalls, 1);
+    assert.equal(client.listenerCount(Events.ShardReady), 1);
+
+    client.emit(Events.ShardResume, 0, 1);
+    await new Promise(setImmediate);
+    assert.equal(catchupCalls, 1, 'ShardResume must not trigger history catch-up');
+
+    client.emit(Events.ShardReady, 0);
+    client.emit(Events.ShardReady, 0);
+    await new Promise(setImmediate);
+    assert.equal(catchupCalls, 1, 'overlapping ShardReady events must not start concurrent catch-ups');
+
+    releaseFirst();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(catchupCalls, 2, 'multiple overlapping ShardReady events coalesce into one follow-up catch-up');
+    assert.equal(maxConcurrent, 1);
+
+    await ingestor.stop();
+    assert.equal(client.listenerCount(Events.ShardReady), 0);
+    client.emit(Events.ShardReady, 0);
+    await new Promise(setImmediate);
+    assert.equal(catchupCalls, 2);
 });

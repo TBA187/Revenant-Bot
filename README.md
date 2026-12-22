@@ -25,6 +25,8 @@ FPS.ms installs dependencies with `npm install` on start. Deploy the project fil
 
 File logs under `data/logs/` rotate at 4 MiB per active file and retain up to three months, with a 12 MiB total cleanup target. The FPS.ms console continues to show the bot’s current output.
 
+After an unexpected error, the bot on Linux restarts itself (Node.js 22.15 or later) and logs the error again at startup. It waits longer after each crash, from 1 second up to 15 minutes, and keeps trying until it runs again. After a restart or a long connection loss, it welcomes members who joined in the last 24 hours and have no welcome message yet.
+
 Memory warnings (80% and 90% of the host's limit), recoveries and a summary 15 minutes after start and every 6 hours appear in the console and log files only. A scout screenshot that Revenant's OCR cannot read, for example because the host ran out of memory, is logged and posted to `logChannelID` without tagging anyone. Crow Control's bot then reads it and Revenant updates the report with its text. This needs Crow Control's bot to have started once with `revenantScoutingChannelID` set, which creates the `pvp_scout_ocr_handoffs` table.
 
 ## Commands

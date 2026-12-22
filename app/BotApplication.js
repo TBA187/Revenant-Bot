@@ -1,20 +1,36 @@
 'use strict';
 
 const { REST, Routes, Events, ActivityType } = require('discord.js');
+const { abortable } = require('../utils/abortable.js');
 const { loadCommands, loadEvents, registerEvents } = require('./moduleLoader.js');
 const { createInteractionHandler } = require('./interactionRouter.js');
+const { CommandRegistration } = require('../utils/commandRegistration.js');
+const { watchGatewayLogs } = require('../utils/discordGateway.js');
+const { redactDiagnostic } = require('../utils/discordDiagnostics.js');
+const { replaceProcess } = require('../utils/replaceProcess.js');
 
 class BotApplication {
     constructor(context) {
         Object.assign(this, context);
         this.startPromise = null;
         this.shutdownPromise = null;
+        this.commandRegistration = null;
+        this.gatewayCleanup = null;
         this.processHandlers = new Map();
     }
 
     start() {
         if (this.startPromise) return this.startPromise;
         this.client.on('error', error => console.error('[REVENANT LOG] Discord client error:', error.message));
+        const { previousError } = this.crashRestart;
+        if (previousError) console.warn(`[REVENANT LOG] The bot restarted after an unexpected error: ${previousError}`);
+        this.gatewayCleanup = watchGatewayLogs(this.client);
+        this.client.on(Events.ShardDisconnect, event => {
+            // Discord refuses further connections, for example after a token change. A restart shows the reason at login.
+            if (!this.lifecycle.stopping && this.client.isReady()) {
+                this.handleCrash(new Error(`Discord ended the gateway connection (close code ${event.code}).`));
+            }
+        });
         this.client.once(Events.ClientReady, () => {
             void this.onReady().catch(error => console.error('[REVENANT LOG] Ready handler failed:', error.message));
         });
@@ -30,11 +46,21 @@ class BotApplication {
     }
 
     installProcessHandlers() {
-        for (const signal of ['SIGINT', 'SIGTERM']) {
-            const handler = () => { void this.shutdown(signal); };
-            this.processHandlers.set(signal, handler);
-            this.processObject.once(signal, handler);
-        }
+        const onProcess = (event, handler, once = false) => {
+            this.processHandlers.set(event, handler);
+            this.processObject[once ? 'once' : 'on'](event, handler);
+        };
+        for (const signal of ['SIGINT', 'SIGTERM']) onProcess(signal, () => { void this.shutdown(signal); }, true);
+        onProcess('unhandledRejection', reason =>
+            console.error('[REVENANT LOG] Unhandled promise rejection:', this.describeError(reason)));
+        onProcess('uncaughtException', error => { void this.handleCrash(error); });
+    }
+
+    // The stack trace, without credentials.
+    describeError(error) {
+        const secrets = Object.entries(this.processObject.env || {})
+            .filter(([name]) => /TOKEN|PASSWORD|SECRET|API_KEY/iu.test(name)).map(([, value]) => value);
+        return redactDiagnostic(error?.stack || String(error), secrets);
     }
 
     async bootstrap() {
@@ -47,17 +73,25 @@ class BotApplication {
 
             if (this.appConfig.guildId) {
                 const rest = new REST({ version: '10' }).setToken(this.token);
-                await rest.put(Routes.applicationGuildCommands(this.clientId, this.appConfig.guildId), { body: definitions });
-                console.log(`[REVENANT LOG] Registered ${definitions.length} guild commands.`);
+                this.commandRegistration = new CommandRegistration({
+                    signal: this.lifecycle.signal,
+                    consoleObject: console,
+                    register: async () => {
+                        await rest.put(Routes.applicationGuildCommands(this.clientId, this.appConfig.guildId), { body: definitions });
+                        return definitions.length;
+                    }
+                });
+                await this.commandRegistration.start();
             } else {
                 console.warn('[REVENANT LOG] config.json guildId is blank; slash-command registration is waiting for that ID.');
             }
 
             const scoutingConnected = await (this.scoutDb?.initPromise ?? false);
-            if (!scoutingConnected && this.scoutDb?.hasRequiredConfig) console.warn('[REVENANT LOG] Scouting database is not connected; configure SCOUT_DB_HOST, SCOUT_DB_USER and SCOUT_DB_NAME when ready.');
+            if (!scoutingConnected && this.scoutDb?.hasRequiredConfig) console.warn('[REVENANT LOG] The scouting database cannot be reached yet; scouting starts once it can.');
 
             await this.client.login(this.token);
         } catch (error) {
+            if (this.lifecycle.stopping) return;
             const message = error.code === 4014 || /used disallowed intents/iu.test(error.message)
                 ? 'Discord rejected the gateway intents. Enable Server Members Intent and Message Content Intent on the Bot page for the Revenant application.'
                 : error.message;
@@ -79,29 +113,42 @@ class BotApplication {
         }
     }
 
-    shutdown(reason, exitCode = 0) {
-        if (this.shutdownPromise) return this.shutdownPromise;
-        this.lifecycle.stopping = true;
-        this.lifecycle.controller.abort();
-        this.shutdownPromise = (async () => {
-            const commandStops = [...new Set(this.commandMap.values())]
-                .map(command => Promise.resolve().then(() => command.stop?.()));
-            const cleanup = [
-                ...commandStops,
-                Promise.resolve().then(() => this.runtimeHealth?.stop()),
-                this.scoutServers.stop(),
-                this.scoutAuditLogger.flush(),
-                this.client.destroy(),
-                this.discordTransport?.stop?.(),
-                this.scoutDb?.end?.()
-            ];
-            await Promise.allSettled(cleanup);
-            for (const [signal, handler] of this.processHandlers) this.processObject.removeListener(signal, handler);
-            this.runtimeLogging?.stop?.();
-            this.processObject.exitCode = exitCode;
-            console.log(`[REVENANT LOG] Shutdown complete (${reason}).`);
-        })();
+    // The bot's state is unknown after an uncaught exception, so it starts again instead of continuing.
+    handleCrash(error) {
+        console.error('[REVENANT LOG] Unexpected error; the bot is stopping:', this.describeError(error));
+        return this.shutdown('unexpected error', 1, error);
+    }
+
+    shutdown(reason, exitCode = 0, crash = null) {
+        if (!this.shutdownPromise) {
+            this.lifecycle.stopping = true;
+            this.lifecycle.controller.abort();
+            this.shutdownPromise = this.stopAndExit(reason, exitCode, crash);
+        }
         return this.shutdownPromise;
+    }
+
+    async stopAndExit(reason, exitCode, crash) {
+        // One part that fails or hangs must not keep the others, or the process, from stopping.
+        const cleanUp = (timeoutMs, parts) => abortable(Promise.all(parts.map(part => Promise.resolve().then(part)
+            .catch(error => console.error('[REVENANT LOG] Cleanup failed:', error.message)))), { timeoutMs }).catch(() => {});
+        await cleanUp(5_000, [
+            ...[...new Set(this.commandMap.values())].map(command => () => command.stop?.()),
+            () => this.commandRegistration?.stop(),
+            () => this.runtimeHealth?.stop(),
+            () => this.scoutServers.stop(),
+            () => this.scoutAuditLogger.flush(),
+            () => this.client.destroy(),
+            () => this.discordTransport?.stop?.()
+        ]);
+        await cleanUp(2_000, [() => this.scoutDb?.end?.()]);
+        this.gatewayCleanup?.();
+        for (const [event, handler] of this.processHandlers) this.processObject.removeListener(event, handler);
+        console.log(`[REVENANT LOG] Shutdown complete (${reason}).`);
+        const restartEnv = crash ? await this.crashRestart.waitForRestart(crash) : null;
+        this.runtimeLogging?.stop?.();
+        if (restartEnv) replaceProcess(restartEnv, this.processObject);
+        this.processObject.exit(exitCode);
     }
 }
 

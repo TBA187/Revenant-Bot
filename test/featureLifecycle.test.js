@@ -34,7 +34,8 @@ test('application shutdown stops each loaded command once', async t => {
     t.mock.method(console, 'log', () => {});
     let stops = 0;
     const command = { async stop() { stops++; } };
-    const processObject = new EventEmitter();
+    const exits = [];
+    const processObject = Object.assign(new EventEmitter(), { exit: code => exits.push(code) });
     const app = Object.create(BotApplication.prototype);
     Object.assign(app, {
         shutdownPromise: null,
@@ -46,5 +47,5 @@ test('application shutdown stops each loaded command once', async t => {
     });
     await app.shutdown('test');
     assert.equal(stops, 1);
-    assert.equal(processObject.exitCode, 0);
+    assert.deepEqual(exits, [0]);
 });

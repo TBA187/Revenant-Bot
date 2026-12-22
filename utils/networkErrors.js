@@ -18,11 +18,19 @@ function isTransientDiscordError(error) {
         || (Number(error?.status) >= 500 && Number(error?.status) <= 599);
 }
 
-// Discord and network outages have their own delayed connection alerts, so a failure they cause
+function isTransientGatewayError(error) {
+    const message = String(error?.message || '');
+    return isTransientDiscordError(error)
+        || message === 'Opening handshake has timed out'
+        || /^Unexpected server response: (?:429|5\d{2})$/u.test(message);
+}
+
+// Discord, network and MySQL outages have their own delayed connection alerts, so a failure they cause
 // can stay in the console.
 function temporaryFailure(error) {
     return isTransientDiscordError(error) || Number(error?.status) === 429
-        || ['AbortError', 'TimeoutError'].includes(error?.name);
+        || ['AbortError', 'TimeoutError'].includes(error?.name)
+        || ['DATABASE_UNAVAILABLE', 'PROTOCOL_CONNECTION_LOST'].includes(error?.code);
 }
 
 // Names the cause by HTTP status or error code only. Error text can contain an interaction URL with its token.
@@ -36,4 +44,4 @@ function isDiscordApiError(error) {
     return error instanceof DiscordAPIError || error instanceof HTTPError;
 }
 
-module.exports = { networkErrorCode, isTransientDiscordError, temporaryFailure, failureLabel, isDiscordApiError };
+module.exports = { networkErrorCode, isTransientDiscordError, isTransientGatewayError, temporaryFailure, failureLabel, isDiscordApiError };

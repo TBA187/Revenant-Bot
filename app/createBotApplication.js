@@ -5,14 +5,16 @@ const { Client, GatewayIntentBits, Options, Partials } = require('discord.js');
 const { ScoutServerRegistry } = require('../features/pvp-scouting/ScoutServerRegistry.js');
 const { ScoutRosterStore } = require('../features/pvp-scouting/ScoutRosterStore.js');
 const { createDiscordTransport } = require('../utils/discordTransport.js');
+const { createGatewayStrategy } = require('../utils/discordGateway.js');
 const { createCallbackRecovery } = require('../utils/interactionCallbackRecovery.js');
+const { CrashRestart } = require('../utils/crashRestart.js');
 const { ScoutAuditLogger } = require('../features/pvp-scouting/ScoutAuditLogger.js');
 const { RuntimeHealth } = require('../utils/runtimeHealth.js');
 const { sharedOcrWorkerPool } = require('../utils/runtimeMemoryOcr.js');
 const { CommandCooldowns } = require('./CommandCooldowns.js');
 const { BotApplication } = require('./BotApplication.js');
 
-function createBotApplication({ appConfig, runtimeLogging, processObject = process,
+function createBotApplication({ appConfig, runtimeLogging, processObject = process, hostEnv = processObject.env,
     rootPath = path.resolve(__dirname, '..'), dependencies = {} }) {
     const token = processObject.env.TOKEN;
     const clientId = processObject.env.CLIENT_ID;
@@ -39,8 +41,10 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         partials: [Partials.GuildMember, Partials.User, Partials.Message, Partials.Reaction],
         makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 25 }),
         sweepers: { ...Options.DefaultSweeperSettings, messages: { interval: 1800, lifetime: 1800 } },
+        ws: { buildStrategy: createGatewayStrategy({ signal: lifecycle.signal }) },
         rest: { makeRequest: createCallbackRecovery(discordTransport.makeRequest) }
     });
+    const crashRestart = new CrashRestart({ hostEnv, processObject });
     const cooldowns = new CommandCooldowns();
     // Memory warnings, recoveries and periodic summaries go to the console and log file only.
     const runtimeHealth = dependencies.runtimeHealth ?? new RuntimeHealth({ client, ocrSnapshot: () => sharedOcrWorkerPool.healthSnapshot() });
@@ -66,7 +70,7 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
     };
 
     return new BotApplication({ appConfig: config, runtimeLogging, processObject, rootPath, scoutDb, lifecycle,
-        token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger, discordTransport, runtimeHealth });
+        token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger, discordTransport, runtimeHealth, crashRestart });
 }
 
 module.exports = { createBotApplication };

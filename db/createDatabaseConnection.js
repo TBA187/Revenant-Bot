@@ -1,5 +1,9 @@
 'use strict';
 
+// A query on a connection that died silently would wait until the operating system gives up, which took almost three
+// minutes in past outages, and with one connection every other query waits behind it.
+const ANSWER_TIMEOUT_MS = 30_000;
+
 // Creates an isolated MySQL pool with retry, health tracking, and shutdown handling.
 function createDatabaseConnection(options = {}) {
     const mysql = require('mysql2/promise');
@@ -37,6 +41,14 @@ function createDatabaseConnection(options = {}) {
         maxIdle: Number(getSetting('MAX_IDLE') || 1),
         idleTimeout: 300000, // 5 minutes
     });
+    db.on('connection', connection => {
+        const { stream } = connection;
+        stream.setTimeout(ANSWER_TIMEOUT_MS, () => {
+            // The driver keeps the running query here; an idle connection has none.
+            if (connection._command) stream.destroy(Object.assign(new Error('MySQL did not answer in time.'), { code: 'ETIMEDOUT' }));
+        });
+    });
+
     const TRANSIENT_DB_ERROR_CODES = new Set([
         'ETIMEDOUT',
         'EAI_AGAIN',

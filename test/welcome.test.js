@@ -2,11 +2,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
-const { MessageFlags } = require('discord.js');
+const { Events, MessageFlags } = require('discord.js');
 const Welcome = require('../commands/welcome.js');
 const guildMemberAdd = require('../events/guildMemberAdd.js');
 const guildMemberRemove = require('../events/guildMemberRemove.js');
+const missedWelcomes = require('../events/missedWelcomes.js');
 const { BotApplication } = require('../app/BotApplication.js');
 const { REVENANT_EMOJI_URL } = require('../features/welcomeMessages.js');
 
@@ -60,6 +62,77 @@ test('/welcome rejects a user who is not in the server privately', async () => {
     await new Welcome(CONFIG).execute(i);
     assert.equal(i.calls[0][1].flags, MessageFlags.Ephemeral);
     assert.equal(i.calls[0][1].embeds, undefined);
+});
+
+test('members who joined unnoticed are welcomed once, and nobody is pinged after a raid', async () => {
+    const readyAt = Date.now(), minutes = count => readyAt - count * 60_000;
+    const cache = new Map(), sent = [], logs = [];
+    const posted = (mentioned, at, authorId = 'bot') => ({ author: { id: authorId }, createdTimestamp: at, mentions: { users: new Map([[mentioned, {}]]) } });
+    let messages = [posted('welcomed', minutes(20)), posted('returned', minutes(500)), posted('greeted by a member', minutes(5), 'officer')];
+    const channel = { isTextBased: () => true, send: async payload => { sent.push(payload.allowedMentions.users[0]); },
+        messages: { fetch: async ({ limit }) => new Map(messages.slice(0, limit).map((message, index) => [index, message])) } };
+    const guild = { id: 'guild', memberCount: 5, channels: { cache: new Map([['welcome', channel]]) },
+        members: { _add: data => cache.get(data.user.id) } };
+    guild.client = { user: { id: 'bot' }, rest: { get: async () => [...cache.keys()].map(id => ({ user: { id } })) } };
+    const setMembers = joins => {
+        cache.clear();
+        for (const [id, joinedTimestamp] of Object.entries(joins)) cache.set(id, { ...member(guild), id, joinedTimestamp });
+    };
+    const run = () => missedWelcomes.welcomeMissedMembers(guild, { welcomeChannelID: 'welcome' }, readyAt, { consoleObject: { log: line => logs.push(line) } });
+
+    setMembers({ old: minutes(3_000), welcomed: minutes(21), returned: minutes(30), 'greeted by a member': minutes(10), live: readyAt + 50 });
+    await run();
+    assert.deepEqual(sent, ['returned', 'greeted by a member'], 'a join after the new session reaches the normal event');
+    assert.match(logs[0], /2 member\(s\) joined while the bot received no events; welcoming them now\./u);
+
+    messages = [...sent.map(id => posted(id, readyAt)), ...messages];
+    await run();
+    assert.equal(sent.length, 2);
+    assert.match(logs[1], /no missing welcomes found/u);
+
+    // A full page that starts after the join cannot show whether the member was welcomed.
+    messages = Array.from({ length: 100 }, () => posted('someone', minutes(1)));
+    setMembers({ unknown: minutes(2) });
+    await run();
+    messages = [];
+    setMembers(Object.fromEntries(Array.from({ length: 11 }, (_, index) => [`raid${index}`, minutes(3)])));
+    await run();
+    assert.equal(sent.length, 2);
+    assert.match(logs.at(-1), /11 member\(s\).+too many to welcome each one\./u);
+});
+
+test('a missed welcome is sent later when Discord is unreachable, and one that Discord refuses is only logged', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const lines = [], sent = [], controller = new AbortController(), joinedTimestamp = Date.now() - 60_000;
+    for (const level of ['log', 'error']) t.mock.method(console, level, (...args) => lines.push(`${level} ${args.map(value => value?.message ?? value).join(' ')}`));
+    t.after(() => controller.abort());
+    const failures = { second: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }) };
+    const channel = { isTextBased: () => true, send: async ({ allowedMentions: { users: [id] } }) => {
+        if (failures[id]) throw failures[id];
+        sent.push({ author: { id: 'bot' }, createdTimestamp: Date.now(), mentions: { users: new Map([[id, {}]]) }, id });
+    }, messages: { fetch: async () => new Map(sent.map((message, index) => [index, message])) } };
+    const client = Object.assign(new EventEmitter(), { user: { id: 'bot' } }), cache = new Map();
+    const guild = { id: 'guild', memberCount: 3, client, channels: { cache: new Map([['welcome', channel]]) }, members: { _add: data => cache.get(data.user.id) } };
+    client.rest = { get: async () => [...cache.keys()].map(id => ({ user: { id } })) };
+    client.guilds = { cache: new Map([['guild', guild]]) };
+    for (const [index, id] of ['first', 'second', 'third'].entries()) cache.set(id, { ...member(guild), id, joinedTimestamp: joinedTimestamp + index });
+    const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve)); };
+
+    missedWelcomes.register(client, { guildId: 'guild', welcomeChannelID: 'welcome', shutdownSignal: controller.signal });
+    client.emit(Events.ClientReady);
+    await settle();
+    assert.deepEqual(sent.map(({ id }) => id), ['first']);
+    assert.match(lines.at(-1), /^log \[REVENANT LOG\] Member catch-up is waiting for a connection \(ECONNRESET\); trying again in 1m\.$/u);
+
+    failures.second = Object.assign(new Error('Missing Permissions'), { code: 50013, status: 403 });
+    t.mock.timers.tick(60_000);
+    await settle();
+    assert.deepEqual(sent.map(({ id }) => id), ['first', 'third'], 'nobody is welcomed twice');
+    assert.deepEqual(lines.slice(-2), ['error [REVENANT LOG] Missed welcome of second failed: Missing Permissions',
+        'log [REVENANT LOG] Member catch-up succeeded after 1 failed attempt(s).']);
+    t.mock.timers.tick(60 * 60_000);
+    await settle();
+    assert.equal(sent.length, 2);
 });
 
 test('the join message uses Spanish channel guidance, the member avatar and the optimized banner', async t => {
