@@ -9,6 +9,9 @@ const { watchGatewayLogs } = require('../utils/discordGateway.js');
 const { redactDiagnostic } = require('../utils/discordDiagnostics.js');
 const { replaceProcess } = require('../utils/replaceProcess.js');
 
+const FINISH_WORK_MS = 15_000;
+const FINISH_WORK_AFTER_CRASH_MS = 5_000;
+
 class BotApplication {
     constructor(context) {
         Object.assign(this, context);
@@ -96,7 +99,7 @@ class BotApplication {
                 ? 'Discord rejected the gateway intents. Enable Server Members Intent and Message Content Intent on the Bot page for the Revenant application.'
                 : error.message;
             console.error('[REVENANT LOG] Startup failed:', message);
-            await this.shutdown('startup failure', 1);
+            await this.shutdown('startup failure', 1, error);
         }
     }
 
@@ -121,19 +124,22 @@ class BotApplication {
 
     shutdown(reason, exitCode = 0, crash = null) {
         if (!this.shutdownPromise) {
+            // New commands and events are refused from now on. Running ones may finish before the rest is stopped.
             this.lifecycle.stopping = true;
-            this.lifecycle.controller.abort();
             this.shutdownPromise = this.stopAndExit(reason, exitCode, crash);
         }
         return this.shutdownPromise;
     }
 
     async stopAndExit(reason, exitCode, crash) {
+        await this.runningWork.finish(crash ? FINISH_WORK_AFTER_CRASH_MS : FINISH_WORK_MS);
+        this.lifecycle.controller.abort();
         // One part that fails or hangs must not keep the others, or the process, from stopping.
         const cleanUp = (timeoutMs, parts) => abortable(Promise.all(parts.map(part => Promise.resolve().then(part)
             .catch(error => console.error('[REVENANT LOG] Cleanup failed:', error.message)))), { timeoutMs }).catch(() => {});
         await cleanUp(5_000, [
             ...[...new Set(this.commandMap.values())].map(command => () => command.stop?.()),
+            () => this.lastOnline.stop(),
             () => this.commandRegistration?.stop(),
             () => this.runtimeHealth?.stop(),
             () => this.scoutServers.stop(),

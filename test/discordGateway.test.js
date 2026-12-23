@@ -8,7 +8,7 @@ const http = require('node:http');
 const { WebSocketManager } = require('@discordjs/ws');
 const { Events } = require('discord.js');
 const { WebSocketServer } = require('ws');
-const { createGatewayStrategy, watchGatewayLogs } = require('../utils/discordGateway.js');
+const { createGatewayStrategy, onEventsRestored, watchGatewayLogs } = require('../utils/discordGateway.js');
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const settled = (promise, ms) => Promise.race([promise.then(() => true, () => true), wait(ms).then(() => false)]);
@@ -95,7 +95,7 @@ function createBot(t, discord, { lookup, ...options } = {}) {
         updateSessionInfo: (_shardId, next) => { session = next; },
         buildIdentifyThrottler: async () => ({ waitForIdentify: async () => {} }),
         buildStrategy: createGatewayStrategy({ consoleObject: { log, warn: log }, retryMs: 20, maxRetryMs: 50, maxResumeRetryMs: 50,
-            lookupRetryMs: 10, maxLookupRetryMs: 20, attemptTimeoutMs: 300, resumeAttemptTimeoutMs: 300, readyTimeoutMs: 400, resumeTimeoutMs: 400,
+            lookupRetryMs: 10, maxLookupRetryMs: 20, attemptTimeoutMs: 300, resumeAttemptTimeoutMs: 300, readyTimeoutMs: 5_000, resumeTimeoutMs: 5_000,
             closeTimeoutMs: 100, onMissedEvents: missed => bot.missed.push(missed), ...options })
     });
     bot.manager.on('dispatch', ({ data }) => { if (data.t === 'TEST') bot.received.push(data.d); });
@@ -238,7 +238,7 @@ describe('Discord gateway recovery', { concurrency: true, timeout: 20_000 }, () 
 
     test('a resume that is never answered ends in a new session', async t => {
         const discord = await createDiscord(t);
-        const bot = createBot(t, discord);
+        const bot = createBot(t, discord, { resumeTimeoutMs: 400 });
         await bot.connect();
         discord.answersResume = false;
         const renewed = bot.next('ready');
@@ -396,6 +396,28 @@ describe('Discord gateway recovery', { concurrency: true, timeout: 20_000 }, () 
         await wait(800);
         assert.deepEqual([discord.main.attempts, discord.regional.attempts], [1, 0]);
     });
+});
+
+test('missing events are reported after a new session and after an outage of the server alone, each once', () => {
+    const guild = { available: true }, client = Object.assign(new EventEmitter(), { guilds: { cache: new Map([['1', guild]]) } });
+    let calls = 0;
+    const emit = (event, available = guild.available) => {
+        guild.available = available;
+        client.emit(event, guild);
+        return calls;
+    };
+    const stop = onEventsRestored(client, () => { calls++; });
+    // While a new session loads, Discord reports the server as available before the session is ready.
+    assert.deepEqual([emit(Events.GuildAvailable), emit(Events.ShardReady)], [0, 1]);
+    assert.deepEqual([emit(Events.GuildUnavailable, false), emit(Events.GuildAvailable, true), emit(Events.GuildAvailable)], [1, 2, 2]);
+    // A session can also begin while Discord still withholds the server.
+    assert.deepEqual([emit(Events.ShardReady, false), emit(Events.GuildAvailable, true)], [3, 4]);
+    stop();
+    assert.deepEqual([emit(Events.ShardReady), client.eventNames().length], [4, 0]);
+
+    guild.available = false;
+    onEventsRestored(client, () => { calls++; });
+    assert.equal(emit(Events.GuildAvailable, true), 5);
 });
 
 test('connection logs name every cause once, show long outages regularly and end with a summary', () => {

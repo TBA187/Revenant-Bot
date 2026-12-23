@@ -4,6 +4,10 @@ const { MessageFlags } = require('discord.js');
 const { redactDiagnostic } = require('../utils/discordDiagnostics.js');
 const { handleScoutDeletionInteraction } = require('../features/pvp-scouting/ScoutDeletionReview.js');
 
+const CONTROL_EXPIRED = '### ⌛ This control has expired or belongs to another member.\n- Run the command again to get your own.';
+// Collectors receive the same interaction and answer it themselves, so they go first.
+const COLLECTOR_HEAD_START_MS = 1000;
+
 function createInteractionHandler({ lifecycle, commandMap, commandConfig, consoleObject = console }) {
     return async interaction => {
         if (lifecycle.stopping) return;
@@ -38,6 +42,12 @@ function createInteractionHandler({ lifecycle, commandMap, commandConfig, consol
             if (!method) return;
             for (const command of new Set(commandMap.values())) {
                 if (typeof command[method] === 'function' && await command[method](interaction)) return;
+            }
+
+            // Nothing in this process handles the control, for example because a restart ended its session.
+            await new Promise(resolve => setTimeout(resolve, COLLECTOR_HEAD_START_MS));
+            if (!interaction.deferred && !interaction.replied) {
+                await interaction.reply({ content: CONTROL_EXPIRED, flags: MessageFlags.Ephemeral }).catch(() => {});
             }
         } catch (error) {
             const message = redactDiagnostic(error?.message || String(error), [interaction.token].filter(Boolean));

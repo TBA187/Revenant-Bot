@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { BotApplication } = require('../app/BotApplication.js');
+const { RunningWork } = require('../utils/runningWork.js');
 const DungeonRecruitment = require('../commands/dungeon_recruitment.js');
 const messageCreate = require('../events/dungeonRecruitmentReminder.js');
 const { registerEvents } = require('../app/moduleLoader.js');
@@ -39,7 +40,7 @@ test('application shutdown stops each loaded command once', async t => {
     const app = Object.create(BotApplication.prototype);
     Object.assign(app, {
         shutdownPromise: null,
-        lifecycle: { stopping: false, controller: new AbortController() },
+        lifecycle: { stopping: false, controller: new AbortController() }, runningWork: new RunningWork(),
         commandMap: new Map([['first command', command], ['second command name', command]]),
         processHandlers: new Map(), processObject, runtimeLogging: { stop() {} },
         scoutServers: { async stop() {} }, scoutAuditLogger: { async flush() {} },

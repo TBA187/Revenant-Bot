@@ -298,3 +298,22 @@ test('Revenant posts scouting failure warnings to its log channel untagged and h
     assert.equal(handoff.helperName, 'CC-Bot');
     assert.equal(handoff.channelId, 'silver-intake');
 });
+
+test('a control without a handler explains itself, unless a collector has answered it', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const click = async answered => {
+        const replies = [], interaction = { customId: 'dungeon:page', deferred: answered, replied: false, isAutocomplete: () => false, isChatInputCommand: () => false,
+            isButton: () => true, isModalSubmit: () => false, isStringSelectMenu: () => false, reply: async payload => { replies.push(payload); } };
+        const handler = createInteractionHandler({ lifecycle: { stopping: false }, commandConfig: {}, consoleObject: { error: assert.fail },
+            commandMap: new Map([['dungeon', { handleButton: async () => false }]]) });
+        const handled = handler(interaction);
+        for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve));
+        t.mock.timers.tick(1000);
+        await handled;
+        return replies;
+    };
+    const [hint, ...rest] = await click(false);
+    assert.match(hint.content, /has expired or belongs to another member/u);
+    assert.deepEqual([hint.flags, rest], [MessageFlags.Ephemeral, []]);
+    assert.deepEqual(await click(true), []);
+});

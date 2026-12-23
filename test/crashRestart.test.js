@@ -6,7 +6,8 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { Events } = require('discord.js');
 const { BotApplication } = require('../app/BotApplication.js');
-const { CrashRestart } = require('../utils/crashRestart.js');
+const { CrashRestart, restartAfterFailedLoad } = require('../utils/crashRestart.js');
+const { RunningWork } = require('../utils/runningWork.js');
 
 function fakeProcess({ env = {}, platform = 'linux', execve = true, uptimeSeconds = 60 } = {}) {
     const calls = [];
@@ -25,19 +26,19 @@ function captureConsole(t) {
     return lines;
 }
 
-function createApplication(processObject, { delay = async () => {}, scoutServers = { stop: async () => {} } } = {}) {
+function createApplication(processObject, { delay = async () => {}, scoutServers = { stop: async () => {} }, bootstrap = async () => {} } = {}) {
     const events = [];
     const controller = new AbortController();
     const client = Object.assign(new EventEmitter(), { isReady: () => true, destroy() { events.push('client destroyed'); } });
     const application = new BotApplication({
         client, processObject, scoutServers, commandMap: new Map(), commandConfig: {},
-        lifecycle: { stopping: false, controller, signal: controller.signal },
-        scoutAuditLogger: { flush: async () => {} },
+        lifecycle: { stopping: false, controller, signal: controller.signal }, runningWork: new RunningWork(),
+        scoutAuditLogger: { flush: async () => {} }, lastOnline: { stop() {} },
         scoutDb: { end: async () => { events.push('database closed'); } },
         runtimeLogging: { stop() { events.push('logging stopped'); } },
         crashRestart: new CrashRestart({ hostEnv: { PATH: '/usr/bin' }, processObject, delay })
     });
-    application.bootstrap = async () => {};
+    if (bootstrap) application.bootstrap = bootstrap;
     void application.start();
     return { application, client, events };
 }
@@ -102,6 +103,27 @@ test('the bot exits for the host to handle when it cannot replace itself or is a
     processObject.emit('uncaughtException', new Error('crash'));
     await application.shutdownPromise;
     assert.deepEqual(processObject.calls, [['exit', 1]]);
+});
+
+test('a failed start is tried again like a crash', async t => {
+    const lines = captureConsole(t);
+    const processObject = fakeProcess();
+    // Without a folder to read commands from, the real start fails.
+    const { application } = createApplication(processObject, { bootstrap: null });
+    await application.startPromise;
+    assert.match(lines.find(line => line.startsWith('error')), /^error \[REVENANT LOG\] Startup failed: /u);
+    assert.ok(lines.includes('log [REVENANT LOG] Restarting in 1s.'));
+    assert.equal(processObject.calls[0][0], 'execve');
+});
+
+test('a bot that cannot be loaded, for example without its packages, is tried again', async t => {
+    const lines = captureConsole(t);
+    const processObject = fakeProcess({ env: { BOT_CRASH_STATE: '{"crashes":1,"error":"Error: before"}' } }), waits = [];
+    await restartAfterFailedLoad(new Error("Cannot find module 'dotenv'"), { PATH: '/usr/bin' }, { processObject, delay: async ms => { waits.push(ms); } });
+    assert.deepEqual(lines, ["error [REVENANT LOG] The bot could not be loaded: Cannot find module 'dotenv'", 'log [REVENANT LOG] Restarting in 10s (2 crashes in a row).']);
+    assert.deepEqual(waits, [10_000]);
+    assert.deepEqual(processObject.calls.map(([name]) => name), ['execve', 'exit']);
+    assert.deepEqual(processObject.calls[0][3], { PATH: '/usr/bin', BOT_CRASH_STATE: '{"crashes":2,"error":"Error: Cannot find module \'dotenv\'"}' });
 });
 
 test('a normal stop never restarts the bot, even when an error follows', async t => {

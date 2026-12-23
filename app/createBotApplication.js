@@ -11,6 +11,8 @@ const { CrashRestart } = require('../utils/crashRestart.js');
 const { ScoutAuditLogger } = require('../features/pvp-scouting/ScoutAuditLogger.js');
 const { RuntimeHealth } = require('../utils/runtimeHealth.js');
 const { sharedOcrWorkerPool } = require('../utils/runtimeMemoryOcr.js');
+const { LastOnline } = require('../utils/lastOnline.js');
+const { RunningWork } = require('../utils/runningWork.js');
 const { CommandCooldowns } = require('./CommandCooldowns.js');
 const { BotApplication } = require('./BotApplication.js');
 
@@ -35,15 +37,19 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         pvpScoutingSilverChannelID: String(appConfig.pvpScoutingChannelID || '')
     };
     const discordTransport = createDiscordTransport();
+    const lastOnline = new LastOnline({ filePath: path.join(rootPath, 'data', 'last_online.json') });
     const client = new Client({
         intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages,
             GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMessageReactions],
         partials: [Partials.GuildMember, Partials.User, Partials.Message, Partials.Reaction],
         makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 25 }),
         sweepers: { ...Options.DefaultSweeperSettings, messages: { interval: 1800, lifetime: 1800 } },
-        ws: { buildStrategy: createGatewayStrategy({ signal: lifecycle.signal }) },
+        ws: { buildStrategy: createGatewayStrategy({ signal: lifecycle.signal,
+            onMissedEvents: missed => client.emit('missedEvents', missed), onReceived: at => lastOnline.seen(at) }) },
         rest: { makeRequest: createCallbackRecovery(discordTransport.makeRequest) }
     });
+    const runningWork = new RunningWork();
+    runningWork.follow(client);
     const crashRestart = new CrashRestart({ hostEnv, processObject });
     const cooldowns = new CommandCooldowns();
     // Memory warnings, recoveries and periodic summaries go to the console and log file only.
@@ -66,11 +72,13 @@ function createBotApplication({ appConfig, runtimeLogging, processObject = proce
         pvpScoutStore: silver.store,
         pvpScoutIngestor: silver.ingestor,
         onCooldown: cooldowns.onCooldown.bind(cooldowns),
+        messageDraftDirectory: path.join(rootPath, 'data', 'message_drafts'),
+        lastOnline,
         commandMap
     };
 
-    return new BotApplication({ appConfig: config, runtimeLogging, processObject, rootPath, scoutDb, lifecycle,
-        token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger, discordTransport, runtimeHealth, crashRestart });
+    return new BotApplication({ appConfig: config, runtimeLogging, processObject, rootPath, scoutDb, lifecycle, runningWork,
+        token, clientId, client, commandConfig, commandMap, scoutServers, scoutAuditLogger, discordTransport, runtimeHealth, crashRestart, lastOnline });
 }
 
 module.exports = { createBotApplication };

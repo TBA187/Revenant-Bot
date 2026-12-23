@@ -10,6 +10,7 @@ description: Architecture, permissions, media handling, draft sessions, message 
 - `commands/send_message.js` registers `/send_message` and the **Edit Bot Embed (Officer)** message context menu.
 - `features/message-builder/draft.js` validates and builds messages, embeds, attachments, and versioned JSON exports.
 - `features/message-builder/editor.js` owns private draft sessions, modals, controls, authorization checks, publication, and audit messages.
+- `features/message-builder/savedSessions.js` saves each open session in `data/message_drafts/` after every change, with uploaded files and the meaning of its custom IDs. A click or form of an unknown session restores it, so previews keep working after a restart for up to 30 days.
 - `features/message-builder/permissions.js` contains shared current-member and staff-role checks.
 - `features/message-builder/messageDiff.js` formats the content diff included in edit audit records.
 - The local Revenant image is `images/revenant_logo.webp`; channel audit and blocked-edit settings are in `config.json`.
@@ -27,6 +28,7 @@ description: Architecture, permissions, media handling, draft sessions, message 
 
 - `test/messageBuilderAccess.test.js` verifies live staff access on component controls.
 - `test/messageBuilderDraft.test.js` covers validation, image media, attachments, timestamps, and JSON import/export.
+- `test/messageBuilderSessions.test.js` restarts the builder between every step.
 - `test/messageBuilderEditor.test.js` covers drafts, modals, permissions, publication, races, failures, and import/export flows.
 - `test/messageBuilderRouting.test.js` covers the message context menu and application routing.
 

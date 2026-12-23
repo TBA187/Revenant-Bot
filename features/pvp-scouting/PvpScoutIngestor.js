@@ -7,13 +7,14 @@ const { extractScoutData, extractRating, candidateFromText, canonicalIgn, cleanI
 const { hasKnownTeamDetail, isPokemonDetailNote, matchKnownTermHeading, matchSpeciesHeading, nameKey, recognizedTerms,
     reportContextSpecies, resolveNoteShorthand, sameTeamSpecies, splitScoutText, Z_MOVE } = require('./PokemonTeamParser.js');
 const { setImmediate: yieldToEvents } = require('node:timers/promises');
-const { escapeMarkdown, Events } = require('discord.js');
+const { escapeMarkdown } = require('discord.js');
 const { ScoutMessageFeedback, feedbackOutcome } = require('./ScoutMessageFeedback.js');
 const { contentHash, discordMessageId, overSixAlertKey, scoutVersion } = require('./PvpScoutStore.js');
 const { reportTeam: shownReportTeam } = require('./ScoutReportSources.js');
 const { withForwardedContent } = require('./ScoutForwardedMessages.js');
 const { handoffCanHelp } = require('./ScoutOcrHandoffRequests.js');
 const { runtimeActivity } = require('../../utils/runtimeActivity.js');
+const { onEventsRestored } = require('../../utils/discordGateway.js');
 const { temporaryFailure } = require('../../utils/networkErrors.js');
 const { stripBotLogPrefix } = require('../../utils/logFormat.js');
 const { ScoutDeletionReview } = require('./ScoutDeletionReview.js');
@@ -415,7 +416,7 @@ class PvpScoutIngestor {
         this.catchupFailures = 0;
         this.catchupError = null;
         this.startFailure = null;
-        this.onShardReady = null;
+        this.stopFollowing = null;
         this.failureCount = 0;
         this.diagnostics = options.diagnostics || null;
         // Posts scouting failure warnings to Revenant's log channel, untagged. Revenant does not mirror its other console
@@ -616,11 +617,10 @@ class PvpScoutIngestor {
                 if (this.stopped) return;
                 console.log(`${this.logPrefix} Archive ready: ${archivedMessages} messages, ${updatedRecords} updated (${((Date.now() - refreshStartedAt) / 1000).toFixed(1)}s).`);
                 this.failureCount = 0;
-                if (!this.onShardReady && typeof this.client?.on === 'function') {
-                    this.onShardReady = () => {
+                if (!this.stopFollowing && typeof this.client?.on === 'function') {
+                    this.stopFollowing = onEventsRestored(this.client, () => {
                         if (!this.stopped) void this.startCatchup();
-                    };
-                    this.client.on(Events.ShardReady, this.onShardReady);
+                    });
                 }
                 this.startCatchup();
                 this.startOcrHandoffPolling();
@@ -645,10 +645,8 @@ class PvpScoutIngestor {
         this.stopped = true;
         this.catchupQueued = false;
         clearTimeout(this.catchupTimer);
-        if (this.onShardReady && typeof this.client?.removeListener === 'function') {
-            this.client.removeListener(Events.ShardReady, this.onShardReady);
-        }
-        this.onShardReady = null;
+        this.stopFollowing?.();
+        this.stopFollowing = null;
         while (this.catchupPromise) {
             const pending = this.catchupPromise;
             await pending.catch(() => {});

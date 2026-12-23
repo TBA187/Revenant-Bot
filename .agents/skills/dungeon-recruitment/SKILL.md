@@ -17,6 +17,7 @@ description: Architecture, storage behavior, command options, button routing, re
 - Recruitment creation is restricted to the configured dungeon channel. A missing channel ID disables creation with an actionable reply; role pings are available only when the dungeon role ID is configured.
 - Keep all dungeon command names, role layouts, custom IDs, response visibility, allowed mentions, notification destinations, and deadline/reminder timing stable.
 - Serialize button changes per run. Persist state before confirming roster changes or notifications, and roll back the in-memory change if saving fails.
+- A run is saved before its panel is shown, and it stays open in the storage until its closing message is out, so that the next start can complete both. Only Discord's answer that a message or channel does not exist ends a run; after any other failure the lookup is repeated.
 - Persist active run changes to JSON before confirming roster changes or notifications. Preserve corrupt files, surface write failures, and prevent stopped instances from scheduling new work.
 - `BotApplication.shutdown()` must call each loaded command's `stop()` once so reminder loops, restore work, and deadline timers are cleaned up.
 - Dungeon recruitment does not use a database connection. The shared `SCOUT_DB_*` pool is reserved for scouting and must not be passed to dungeon or other non-scout features.

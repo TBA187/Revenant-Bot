@@ -23,9 +23,11 @@ Use this skill when a feature needs configuration, a store, an event listener, a
 - Inspect `index.js`, `app/moduleLoader.js`, `app/createBotApplication.js`, and `app/BotApplication.js` before changing startup wiring.
 - Use the module loader's existing command and event contracts. Keep helpers outside discovery directories or below the loader's discovery depth.
 - Start monitors after the Discord client is ready and the required configuration/database checks pass. Register listeners and background loops once.
-- Give every timer, worker, monitor, and listener a bounded shutdown path. Reuse `shutdownSignal`, existing abort helpers, and the `BotApplication.shutdown()` lifecycle, which allows 5 seconds for cleanup, then 2 seconds for the database pool, and exits.
-- An uncaught exception goes to `BotApplication.handleCrash()`, which stops the bot the same way and replaces the process (`utils/crashRestart.js`, `utils/replaceProcess.js`). Handle expected failures where they occur.
-- A new gateway session (`ShardReady` after the first one) and a restart deliver no earlier events. Work that must not miss any uses `RetryingTask` (`utils/retryingTask.js`), as `events/missedWelcomes.js` does.
+- Give every timer, worker, monitor, and listener a bounded shutdown path. Reuse `shutdownSignal`, existing abort helpers, and the `BotApplication.shutdown()` lifecycle, which lets running commands and events finish (15 seconds, or 5 after a crash), allows 5 seconds for cleanup, then 2 seconds for the database pool, and exits.
+- Return or await the work of a listener. `utils/runningWork.js` tracks the promises that client listeners return, so a stop does not wait for anything else.
+- An uncaught exception goes to `BotApplication.handleCrash()`, which stops the bot the same way and replaces the process (`utils/crashRestart.js`, `utils/replaceProcess.js`). A failed start and an error while `index.js` loads the bot are repeated the same way. Handle expected failures where they occur.
+- A new gateway session, a restart and an outage on Discord's side that withholds the server deliver no earlier events; `onEventsRestored(client, handler)` in `utils/discordGateway.js` calls a handler after the first and the last of them. Work that must not miss any uses `RetryingTask` (`utils/retryingTask.js`), as `events/missedWelcomes.js` does. `utils/lastOnline.js` saves in `data/last_online.json` when events last arrived and keeps the start of a gap until it is caught up.
+- The router answers a control that nothing handles, for example after a restart, one second later with "This control has expired".
 - Preserve reconnect behavior and ensure an outstanding operation cannot restart work after shutdown.
 
 ## Logs and checks

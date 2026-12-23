@@ -2,6 +2,7 @@
 'use strict';
 const { randomBytes } = require('node:crypto');
 const { hasStaffAccess } = require('./permissions.js');
+const { SavedSessions } = require('./savedSessions.js');
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, ChannelSelectMenuBuilder, ChannelType, CheckboxBuilder, EmbedBuilder, FileUploadBuilder, LabelBuilder, MessageFlags, ModalBuilder, RadioGroupBuilder, StringSelectMenuBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { DraftValidationError, EmbedDraft, EmbedFieldDraft, EmbedMediaDraft, MessageAttachmentDraft, MAX_MESSAGE_CONTENT, MAX_TITLE, MAX_AUTHOR_NAME, MAX_FOOTER_TEXT, MAX_FIELD_NAME, MAX_FIELD_VALUE, MAX_FIELDS, MAX_MESSAGE_ATTACHMENTS, MAX_MESSAGE_JSON_BYTES, DEFAULT_UPLOAD_LIMIT_BYTES, LOGO_PATH, LOGO_FILENAME, LOGO_ATTACHMENT_URL, draftFromMessage, loadEmbeddedMessageFiles, validateEmbedDraft, buildMediaFiles, buildMessageAttachmentFiles, relatedAttachmentIdsFromMessage, reconcileEditAttachments, visibleEmbedEditOptions, readAttachmentBytes, exportMessageJson, importMessageJson, formatEmbedChanges, populatedEmbedProperties, parseEmbedTimestamp, formatEmbedTimestamp, normalizeEmbedColor, expandLiteralLineBreaks, expandFieldSpacingEscapes, isHttpsUrl, isImageAttachment } = require('./draft.js');
 const PREFIX = 'send_message:';
@@ -46,10 +47,10 @@ function parseFooterTimestampInput(value) {
 }
 async function privateError(interaction, content) { const payload = { content, flags: MessageFlags.Ephemeral }; return interaction.deferred || interaction.replied ? interaction.followUp(payload) : interaction.reply(payload); }
 class EmbedBuilderSession {
-    constructor(controller, { ownerId, target, draft }) {
+    constructor(controller, { ownerId, target, draft, sessionId = randomBytes(8).toString('hex') }) {
         this.controller = controller;
         this.config = controller.config;
-        this.sessionId = randomBytes(8).toString('hex');
+        this.sessionId = sessionId;
         this.ownerId = ownerId;
         this.target = target;
         this.draft = draft;
@@ -79,16 +80,21 @@ class EmbedBuilderSession {
                 this.modalContexts.delete(id);
         const id = `${MODAL_PREFIX}${this.sessionId}:${this.editing ? 'edit' : 'send'}:${randomBytes(5).toString('hex')}`;
         this.modalContexts.set(id, { kind, ...context, expiresAt: now + 3600000 });
+        this.controller.saved?.save(this);
         return id;
     }
-    confirmView() { for (const id of this.actions.keys())
-        if (!this.activeIds.has(id))
-            this.actions.delete(id); }
+    confirmView() {
+        for (const id of this.actions.keys())
+            if (!this.activeIds.has(id))
+                this.actions.delete(id);
+        this.controller.saved?.save(this);
+    }
     finish({ rememberClosed = true } = {}) {
         this.controller.sessions.delete(this.sessionId);
         if (rememberClosed) this.controller.closed.set(this.sessionId, Date.now() + 30_000);
         this.actions.clear();
         this.modalContexts.clear();
+        this.controller.saved?.remove(this.sessionId);
     }
     markChanged() { this.validationActive = true; }
     validationText() { return this.validationActive ? formatValidationFailure(validateEmbedDraft(this.draft)) : ''; }
@@ -502,6 +508,7 @@ class BuilderController {
         this.allowedRoles = [config.leaderRoleID, config.adminRoleID, config.officerRoleID].filter(Boolean);
         this.sessions = new Map();
         this.closed = new Map();
+        this.saved = config.messageDraftDirectory ? new SavedSessions({ directory: config.messageDraftDirectory }) : null;
     }
     canBuild(interaction) { return hasStaffAccess(interaction, this.config, this.allowedRoles); }
     createSession(props) { return new EmbedBuilderSession(this, props); }
@@ -516,7 +523,8 @@ class BuilderController {
         for (const [key, expiry] of this.closed)
             if (expiry <= now)
                 this.closed.delete(key);
-        const session = this.sessions.get(sessionId);
+        const session = this.sessions.get(sessionId)
+            ?? (this.closed.has(sessionId) ? null : await this.saved?.restore(sessionId, this, interaction.client));
         if (!session) {
             if (!this.closed.has(sessionId) && !interaction.deferred && !interaction.replied) {
                 const recovery = mode === 'edit' ? 'Right-click the **original public Revenant bot message**, then select **Apps → Edit Bot Embed (Officer)** again.' : 'Run the `/send_message` command again to start a new builder.';
