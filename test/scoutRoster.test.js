@@ -52,6 +52,8 @@ function fixture({ rows = [], friends = [], seeded = true, members = [] } = {}) 
                 Object.assign(row, { username, server_nickname: nickname,
                     server_nickname_normalized: normalized });
             }
+        } else if (query.startsWith('DELETE FROM guild_members')) {
+            state.rows.delete(params[1]);
         } else if (query.startsWith('INSERT IGNORE INTO pvp_scout_member_seed')) {
             state.seeded = true;
         } else {
@@ -248,6 +250,14 @@ for (const [label, profile, expected] of [
     });
     assert.deepEqual(f.state.writes, []);
     assert.equal(f.state.fetches, 0);
+});
+
+test('a member that staff remove from the list is gone at once', async () => {
+    const { store, state } = fixture({ rows: [saved('1', 'Ash'), saved('2', 'Misty')] });
+    assert.equal((await store.memberRowsForGuild('guild')).length, 2);
+    await store.removeMember('guild', '1');
+    assert.deepEqual([...state.rows.keys()], ['2']);
+    assert.deepEqual((await store.memberRowsForGuild('guild')).map(row => row.discord_id), ['2']);
 });
 
 test('OCR identity context retains former members and separates the reporting author', async () => {

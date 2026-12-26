@@ -391,7 +391,6 @@ class ScoutRosterStore {
             [String(guildId), String(discordId)]
         );
         this.memberNamesCache = null;
-        this.rememberSelectedServer(guildId, discordId, null);
     }
 
     async memberRowsForGuild(guildId) {
