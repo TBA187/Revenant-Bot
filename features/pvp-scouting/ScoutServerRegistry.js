@@ -29,7 +29,8 @@ class ScoutServerRegistry {
             const ingestor = channelId ? new Ingestor({ client: options.client, store, server, channelId,
                 rosterStore: options.rosterStore, guildId: config.guildId,
                 diagnostics: options.diagnostics, officerChannelId: config.logChannelID,
-                // Revenant keeps its console warnings local; scouting failures also go to its log channel, untagged.
+                // Revenant keeps its console warnings local; warnings about unreadable screenshots also go to its log
+                // channel, untagged.
                 failureAlert: options.auditLogger ? event => options.auditLogger.diagnostic({ ...event, mentionOwner: false }) : null,
                 // CC-Bot has more memory and reads the screenshots Revenant's OCR cannot; it creates the table.
                 ocrHandoff: new ScoutOcrHandoffRequests({ db: options.db, channelId, helperName: 'CC-Bot' }) })

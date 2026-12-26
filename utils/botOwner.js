@@ -1,4 +1,4 @@
-// Grants the configured Revenant owner access to command permissions in the bot's guild.
+// The owner in tbaUserID passes the bot's staff and member checks in its guild without holding a role.
 'use strict';
 
 function isBotOwner(interaction, config) {

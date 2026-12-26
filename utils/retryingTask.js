@@ -57,7 +57,7 @@ class RetryingTask {
         } else if (error.message === this.reported) {
             this.console.log(`[REVENANT LOG] ${this.name} failed again (${error.message}); ${retry}.`);
         } else {
-            // An error raises a staff alert, and one is enough for a failure that repeats.
+            // The full error is logged once; a failure that repeats gets one short line per attempt.
             this.reported = error.message;
             this.console.error(`[REVENANT LOG] ${this.name} failed; ${retry}:`, error);
         }

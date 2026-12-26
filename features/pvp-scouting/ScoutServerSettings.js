@@ -4,8 +4,8 @@ const { isBotOwner } = require('../../utils/botOwner.js');
 
 const { PermissionFlagsBits } = require('discord.js');
 
-// The Gold and Silver emojis are this bot's application emojis, copied from the Crow Control guild's emojis.
-// Text that cannot show custom emojis, such as autocomplete suggestions, uses 🥇 and 🥈.
+// The Gold and Silver emojis are this bot's application emojis. Text that cannot show custom emojis, such as
+// autocomplete suggestions, uses 🥇 and 🥈.
 const SERVERS = Object.freeze({
     gold: Object.freeze({ label: 'Gold', emoji: { id: '1579295176122302494', name: 'gold' },
         markup: '<:gold:1579295176122302494>', color: 0xc9a227 }),

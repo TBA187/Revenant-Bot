@@ -1,4 +1,4 @@
-// Track command and XP cooldowns, dropping expired entries during normal use.
+// Track command cooldowns, dropping expired entries during normal use.
 'use strict';
 
 class CommandCooldowns {

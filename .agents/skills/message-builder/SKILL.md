@@ -18,6 +18,7 @@ description: Architecture, permissions, media handling, draft sessions, message 
 ## Invariants
 
 - Builder previews are private and owner-bound. Every control rechecks access through the configured bot owner or the user's current staff roles. Publish or edit only after the user confirms.
+- Discord adds link previews to a message's embeds. `ownEmbeds` leaves them out, so an edit never saves them as the bot's own embeds. A new message is sent with a nonce, so a repeated request posts it once.
 - Preserve stable `send_message:` custom IDs, component ownership, acknowledgement behavior, and cleanup of failed or expired sessions.
 - Keep message and embed limits, URL validation, attachment size checks, embed media uploads, and restoration of unrelated attachments intact.
 - The context menu may edit only messages authored by this bot and must honor `blockedEditBotMsgChannels`. Audit messages honor `ignoredLogChannels` and `logChannelID`.

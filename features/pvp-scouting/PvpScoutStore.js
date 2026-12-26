@@ -307,7 +307,7 @@ class PvpScoutStore {
             ORDER BY event_id DESC LIMIT 5000
         `, this.learningChannelIds.length ? this.learningChannelIds : [this.channelId]);
         const learning = buildReviewLearning(events, { channelId: this.channelId });
-        // An officer decision in either archive can finish during this query.
+        // An officer decision can finish during this query.
         // Let the current caller finish, but never cache that older snapshot.
         if (revision === this.reviewLearningRevision) {
             this.reviewLearning = learning;
@@ -349,8 +349,9 @@ class PvpScoutStore {
             === sourceFingerprint(record.content, record.attachments);
         const preserve = sameSource || previous?.staffOverrides?.locked || previous?.staffOverrides?.hidden ? 1 : 0;
         const preservedDecision = "(review_status IN ('confirmed','corrected','not_scout') OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(staff_overrides_json, '$.locked')), 'false') = 'true')";
-        // Hide a new parser failure before inserting it into the archive. Historical
-        // rows and protected officer edits retain their existing review behavior.
+        // The author's correction window is reserved before the insert, so a report that gets one is never pending without
+        // it. Bot and webhook posts, messages older than 24 hours that catch-up reads, and reports that an officer
+        // reviewed, locked or hid get no window.
         if (record.deferReview && record.reviewStatus === 'pending'
             && !previous?.reviewed_by_id && !previous?.staffOverrides?.locked && !previous?.staffOverrides?.hidden) {
             await this.reserveCorrectionWindow(record.messageId, this.channelId,

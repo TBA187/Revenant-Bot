@@ -1,4 +1,4 @@
-// Stores guild profiles, server preferences and the friendly-player list.
+// Stores guild member profiles and the friendly-player list.
 'use strict';
 const { verifyScoutTables, rosterTables } = require('./ScoutDatabase.js');
 

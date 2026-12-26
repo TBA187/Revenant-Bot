@@ -21,7 +21,7 @@ const WORD_AMOUNTS = { a: 1, an: 1, one: 1 };
 const PART_RE = new RegExp(String.raw`(\d+(?:\.\d+)?|\.\d+|(?:an|a|one)(?=\s))\s*(`
     + [...UNITS.keys()].sort((first, second) => second.length - first.length).join('|') + ')(?![a-z])', 'giu');
 const SEPARATOR_RE = /^(?:[\s,+&]|and\b)*$/iu;
-// ISO 8601 four-digit years, which is also the MySQL DATETIME range.
+// ISO 8601 four-digit years. The upper bound is also the end of the MySQL DATETIME range.
 const MAX_SUPPORTED_MS = Date.UTC(9999, 11, 31, 23, 59, 59, 999);
 const RANGE_ERROR = 'That duration reaches past the supported date range.';
 

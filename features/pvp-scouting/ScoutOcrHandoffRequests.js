@@ -1,6 +1,6 @@
-// Revenant's side of the screenshot handoff. Screenshots that Revenant's OCR cannot read on its 128 MiB RAM on host are queued in
-// pvp_scout_ocr_handoffs for CC-Bot, which creates that table and reads them with more memory; Revenant then applies the
-// text CC-Bot read (PvpScoutIngestor.applyOcrHandoffs).
+// Revenant's side of the screenshot handoff. Screenshots that Revenant's OCR cannot read on its host with 128 MiB of
+// RAM are queued in pvp_scout_ocr_handoffs for CC-Bot, which creates that table and reads them with more memory;
+// Revenant then applies the text CC-Bot read (PvpScoutIngestor.applyOcrHandoffs).
 'use strict';
 
 const KEY = 'message_id = ? AND channel_id = ? AND attachment_id = ?';

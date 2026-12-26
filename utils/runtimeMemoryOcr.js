@@ -154,7 +154,7 @@ class OcrWorkerPool {
             const ocrRss = !memory && this.worker?.processId
                 ? (await this.processRss(this.worker.processId).catch(() => null)) ?? this.worker.memorySnapshot?.()?.rss ?? null
                 : null;
-            // Use the same cache-adjusted usage and capped budget as runtime alerts.
+            // Use the same cache-adjusted usage as the memory warnings, with OCR's own budget (OCR_MEMORY_BUDGET).
             const { used, limit } = memoryPressureSample(memory, memory ? 0 : this.rssUsage(), ocrRss, this.lastKnownMemoryLimit);
             if (memory?.limit) this.lastKnownMemoryLimit = limit;
             return used >= Math.min(limit, OCR_MEMORY_BUDGET) * 0.85;

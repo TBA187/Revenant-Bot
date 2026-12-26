@@ -19,7 +19,7 @@ const installedStreams = new WeakMap();
 
 function envInteger(env, name, fallback, minimum) {
     const text = String(env[name] ?? fallback).trim();
-    // Match Python int parsing instead of accepting fractions or a numeric prefix.
+    // Only a whole number counts, with an optional sign and underscores between digits; other text uses the fallback.
     if (!/^[+-]?\d+(?:_\d+)*$/u.test(text)) return fallback;
     const value = Number(text.replaceAll('_', ''));
     return Number.isSafeInteger(value) ? Math.max(minimum, value) : fallback;
@@ -113,7 +113,7 @@ class TimestampedConsole {
         this.pendingPrefix = '';
         for (let fragment of fragments) {
             // A direct writer can split the bot tag across calls. Buffer only
-            // its possible nine-character prefix, keeping normal writes immediate.
+            // text that can still become the tag, keeping normal writes immediate.
             if (atLineStart && !final && '[REVENANT LOG] '.startsWith(fragment)) {
                 this.pendingPrefix = fragment;
                 break;

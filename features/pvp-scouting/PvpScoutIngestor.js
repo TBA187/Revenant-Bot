@@ -422,8 +422,8 @@ class PvpScoutIngestor {
         this.stopFollowing = null;
         this.failureCount = 0;
         this.diagnostics = options.diagnostics || null;
-        // Posts scouting failure warnings to Revenant's log channel, untagged. Revenant does not mirror its other console
-        // warnings to Discord.
+        // Posts warnings about unreadable screenshots to Revenant's log channel, untagged. Revenant does not mirror its
+        // other console warnings to Discord.
         this.failureAlert = options.failureAlert || null;
         // Screenshots Revenant's OCR cannot read go to CC-Bot (ScoutOcrHandoffRequests), which returns the text.
         this.ocrHandoff = options.ocrHandoff || null;
@@ -633,7 +633,7 @@ class PvpScoutIngestor {
                 if (this.stopped) return;
                 this.failureCount++;
                 const delayMs = Math.min(5000, 1000 * (2 ** Math.min(this.failureCount - 1, 3)));
-                // A database outage has its own alert, and one line is enough for a failure that repeats.
+                // The database connection logs its own outages, and one line is enough for a failure that repeats.
                 const temporary = temporaryFailure(error), cause = temporary ? 'temporary' : error.message;
                 if (error?.code !== 'BOT_SHUTTING_DOWN' && cause !== this.startFailure) {
                     this.startFailure = cause;
@@ -674,7 +674,7 @@ class PvpScoutIngestor {
 
     async buildRecord(message) {
         message = withForwardedContent(message);
-        // Keep Discord's attachment URLs as the image source; only the OCR text is saved locally.
+        // Keep Discord's attachment URLs as the image source; the archive saves the OCR text, never the images.
         const attachments = [...(message.attachments?.values?.() || [])].map(attachmentRecord);
         // Reports submitted through /scout are posted by the bot with the member credited in the embed.
         const report = submittedScoutEmbed(message, this.client.user?.id);
@@ -1315,7 +1315,7 @@ class PvpScoutIngestor {
         }).catch(error => {
             this.catchupReady = false;
             if (this.stopped) return;
-            // Connection outages have their own alerts, and one alert is enough for a failure that repeats.
+            // Connection outages are logged on their own, and one warning is enough for a failure that repeats.
             const quiet = temporaryFailure(error) || error.message === this.catchupError;
             this.catchupError = error.message;
             (quiet ? console.log : console.warn)(`${this.logPrefix} Catch-up paused: ${error.message}; retrying automatically.`);

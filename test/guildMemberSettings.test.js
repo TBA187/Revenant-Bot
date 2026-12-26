@@ -1,4 +1,4 @@
-// Check that roster operations preserve membership history.
+// Check that server preferences survive roster changes and that settings-only accounts never count as guild members.
 'use strict';
 
 const test = require('node:test');

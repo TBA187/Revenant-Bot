@@ -28,8 +28,8 @@ async function mentionedSince(channel, since, botId) {
     }
 }
 
-// Members who joined between the two times sent no event. Revenant stores no members, so its messages in the welcome
-// channel show who was welcomed.
+// Members who joined between the two times sent no event. Revenant does not save who joined, so its messages in the
+// welcome channel show who was welcomed.
 async function welcomeMissedMembers(guild, config, since, readyAt, { consoleObject = console } = {}) {
     const channel = guild.channels.cache.get(config.welcomeChannelID);
     if (!channel?.isTextBased()) return;

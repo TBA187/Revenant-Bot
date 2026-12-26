@@ -1,4 +1,4 @@
-// Keep scout menus bound to the archive they opened, even when preferences change.
+// Keep scout menus bound to the archive they opened by adding its server to their control IDs.
 'use strict';
 
 

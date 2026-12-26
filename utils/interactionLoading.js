@@ -45,7 +45,7 @@ async function withButtonLoading(interaction, work, {
     logContext = 'Scout page', onLoaded, loadingContent, expectedError = () => false
 } = {}) {
     const feedback = error => typeof errorMessage === 'function' ? errorMessage(error) : errorMessage;
-    // An expected refusal, such as a stale panel, is explained to the member and kept out of staff warnings.
+    // An expected refusal, such as a stale panel, is explained to the member and not logged as a warning.
     const logFailure = error => (expectedError(error) ? console.log : console.warn)(`[REVENANT LOG] ${logContext} failed: ${error.message}`);
     if (!interaction.message) {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
